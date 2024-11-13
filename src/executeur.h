@@ -1,6 +1,6 @@
 #ifndef EXECUTEUR_H
 #define EXECUTEUR_H
 
-void execute_command();
+int execute_command(char *command, char *args[]);
 
 #endif

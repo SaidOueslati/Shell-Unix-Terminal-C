@@ -1,4 +1,88 @@
+#include "executeur.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <sys/stat.h>
+#include <limits.h>
+#include <sys/types.h> 
 
-void execute_command() {
-    
+int lstat(const char *restrict path, struct stat *restrict buf);
+extern int last_exit_status;
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+int execute_command(char *command, char *args[]) {
+    // pwd
+    if (strcmp(command, "pwd") == 0) {
+        char cwd[PATH_MAX];
+        if (getcwd(cwd, sizeof(cwd)) != NULL) {
+            printf("%s\n", cwd);
+            return 0;
+        } else {
+            perror("pwd failed");
+            return 1;
+        }
+    }
+
+    // cd
+    if (strcmp(command, "cd") == 0) {
+        static char prev_dir[PATH_MAX] = "";  // Enregistrer le dernier répertoire de travail
+        char cwd[PATH_MAX];
+        getcwd(cwd, sizeof(cwd));             // Récupérez le répertoire actuel et préparez-vous à l'enregistrer dans prev_dir
+
+        const char *path = args[1];
+        if (path == NULL) {                    // S'il n'y a pas d'argument, passez à $HOME
+            path = getenv("HOME");
+        } else if (strcmp(path, "-") == 0) {   //Si le paramètre est "-", passez au dernier répertoire
+            if (prev_dir[0] == '\0') {
+                fprintf(stderr, "No previous directory\n");
+                return 1;
+            }
+            path = prev_dir;
+        }
+        if (chdir(path) == 0) {
+            strcpy(prev_dir, cwd);             // mettre à jour prev_dir
+            return 0;
+        } else {
+            fprintf(stderr, "cd: No such file or directory\n");
+            return 1;
+        }
+    }
+
+    // exit
+    if (strcmp(command, "exit") == 0) {
+        int exit_code = args[1] ? atoi(args[1]) : last_exit_status; // Utiliser la variable globale last_exit_status
+        exit(exit_code);
+    }
+
+    // ftype
+    if (strcmp(command, "ftype") == 0) {
+        if (args[1] == NULL) {
+            fprintf(stderr, "Usage: ftype <file>\n");
+            return 1;
+        }
+        struct stat path_stat;
+        if (lstat(args[1], &path_stat) != 0) {
+            perror("ftype failed");
+            return 1;
+        }
+
+        if (S_ISREG(path_stat.st_mode)) {
+            printf("regular file\n");
+        } else if (S_ISDIR(path_stat.st_mode)) {
+            printf("directory\n");
+        } else if (S_ISLNK(path_stat.st_mode)) {
+            printf("symbolic link\n");
+        } else if (S_ISFIFO(path_stat.st_mode)) {
+            printf("named pipe\n");
+        } else {
+            printf("other\n");
+        }
+        return 0;
+    }
+
+    fprintf(stderr, "Command not recognized: %s\n", command);
+    return -1;
 }
