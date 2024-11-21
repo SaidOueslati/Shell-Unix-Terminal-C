@@ -1,7 +1,6 @@
-#ifndef ANALYSE_H
-#define ANALYSE_H
+#ifndef AFFICHE_H
+#define AFFICHE_H
 
-char **analyse_input(char *input);
+char *get_affiche(int last_exit_status);
 
 #endif
-
