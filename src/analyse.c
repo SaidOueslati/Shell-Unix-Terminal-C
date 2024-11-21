@@ -1,4 +1,3 @@
-
 #include "analyse.h"
 #include <string.h>
 #include <stdlib.h>

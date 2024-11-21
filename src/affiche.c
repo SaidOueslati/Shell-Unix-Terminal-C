@@ -1,8 +1,11 @@
-#include "affiche.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <limits.h>
+
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
 
 char *get_affiche(int last_exit_status) {
     char cwd[PATH_MAX]; // stocke le chemin de repertoire courant
