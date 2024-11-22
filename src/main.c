@@ -6,7 +6,7 @@
 #include "analyse.h"
 #include "executeur.h"
 
-// 全局变量：记录上一次命令的返回状态
+// variable globale : enregistre le code de retour de la dernière commande exécutée
 int last_exit_status = 0;
 
 int main() {
@@ -14,12 +14,12 @@ int main() {
 
     while (1) {
         char *prompt = get_affiche(last_exit_status);
-        rl_outstream = stderr;  // 将 readline 的输出定向到标准错误
+        rl_outstream = stderr;
         input = readline(prompt);
         free(prompt);
 
         if (!input) {
-            exit(last_exit_status); // 如果用户按下 Ctrl+D，使用上一次的返回码退出
+            exit(last_exit_status); //si l'utilisateur appuie sur Ctrl+D, quitter avec le dernier code de retour
         }
 
         add_history(input);
