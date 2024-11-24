@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <limits.h>
+#include <sys/wait.h>
 #include <sys/types.h> 
 
 int lstat(const char *restrict path, struct stat *restrict buf);
@@ -81,6 +82,28 @@ int execute_command(char *command, char *args[]) {
             printf("other\n");
         }
         return 0;
+    }
+    // execvp
+    pid_t pid = fork(); // Création d'un processus enfant
+    if (pid == 0) {
+        // Processus enfant : exécute la commande externe
+        execvp(command, args);
+        // Si execvp échoue, affiche une erreur et termine l'enfant
+        perror("execvp failed");
+        exit(EXIT_FAILURE);
+    } else if (pid > 0) {
+        // Processus parent : attend la fin de l'exécution de l'enfant
+        int status;
+        waitpid(pid, &status, 0); // Attend la fin du processus enfant
+        if (WIFEXITED(status)) {
+            return WEXITSTATUS(status);
+        } else {
+            return -1;
+        }
+    } else {
+        // Si fork échoue
+        perror("fork failed");
+        return -1;
     }
 
     fprintf(stderr, "Command not recognized: %s\n", command);
