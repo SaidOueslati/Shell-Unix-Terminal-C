@@ -56,9 +56,9 @@ char *replace_variable(const char *command, const char *variable, const char *va
 int execute_command(char *command, char *args[]) {
     // pwd
     if (strcmp(command, "pwd") == 0) {
-        if (args[1] != NULL) { // 检查是否有多余参数
+        if (args[1] != NULL) { // Vérifiez s'il y a des paramètres supplémentaires
             fprintf(stderr, "pwd: extra: invalid argument\n");
-            return 1; // 返回错误码
+            return 1;
         }
         char cwd[PATH_MAX];
         if (getcwd(cwd, sizeof(cwd)) != NULL) {
@@ -100,9 +100,9 @@ int execute_command(char *command, char *args[]) {
 
     // exit
     if (strcmp(command, "exit") == 0) {
-        if (args[2] != NULL) { // 检查是否有多余参数
+        if (args[2] != NULL) { // Vérifiez s'il y a des paramètres supplémentaires
             fprintf(stderr, "exit: too many arguments\n");
-            return 1; // 返回错误码
+            return 1;
         }
         int exit_code = args[1] ? atoi(args[1]) : last_exit_status; // Utiliser la variable globale last_exit_status
         exit(exit_code);

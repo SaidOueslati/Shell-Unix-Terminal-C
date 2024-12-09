@@ -9,31 +9,31 @@
 #endif
 
 char *get_affiche(int last_exit_status) {
-    char cwd[PATH_MAX];
+    char cwd[PATH_MAX]; // répertoire de travail actuel
     if (getcwd(cwd, sizeof(cwd)) == NULL) {
         perror("getcwd failed");
         exit(EXIT_FAILURE);
     }
 
+    // longueur max affichée (hors caractères de contrôle de couleur)
     const size_t max_display_length = 30;
-    const int color_length = 14; // 长度包括颜色代码
-    char display_path[max_display_length + 1];
+    const int color_length = 14; // longueur des caractères de contrôle de couleur
+    char display_path[max_display_length + 1];  // stocke le chemin tronqué
     size_t cwd_len = strlen(cwd);
 
-    // 动态计算退出状态占用的字符长度
+    // Calculer dynamiquement la longueur de caractère occupée par l'état de sortie
     char status[16];
-    snprintf(status, sizeof(status), "%d", last_exit_status); // 转换退出状态为字符串
-    size_t status_length = strlen(status); // 计算退出状态的长度
+    snprintf(status, sizeof(status), "%d", last_exit_status); // Convertir le statut de sortie en chaîne
+    size_t status_length = strlen(status); // Calculer la longeur du statut de sortie
 
-    // 动态调整路径部分的长度
-    size_t available_length = max_display_length - 2 - status_length; // 扣除退出状态和 "[ ]"
+    // Ajuster dynamiquement la longueur des parties du chemin
+    size_t available_length = max_display_length - 2 - status_length; // moins le statut de sortie et "[ ]"
     if (cwd_len > available_length) {
         snprintf(display_path, sizeof(display_path), "...%s", cwd + cwd_len - available_length + 5);
     } else {
         snprintf(display_path, sizeof(display_path), "%s", cwd);
     }
 
-    // 分配足够的内存
     size_t prompt_size = strlen(display_path) + color_length + 20;
     char *prompt = malloc(prompt_size);
     if (prompt == NULL) {
