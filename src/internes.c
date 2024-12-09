@@ -1,0 +1,248 @@
+#include "internes.h"
+#include "analyse.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <limits.h>
+
+extern int last_exit_status;
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
+
+extern int last_exit_status;
+char *replace_variable(const char *command, const char *variable, const char *value);
+int execute_command(char *command, char *args[]);
+
+int handle_internal_command(char *command, char *args[]) {
+    // pwd
+    if (strcmp(command, "pwd") == 0) {
+        if (args[1] != NULL) { // Vérifiez s'il y a des paramètres supplémentaires
+            fprintf(stderr, "pwd: extra: invalid argument\n");
+            return 1;
+        }
+        char cwd[PATH_MAX];
+        if (getcwd(cwd, sizeof(cwd)) != NULL) {
+            printf("%s\n", cwd);
+            return 0;
+        } else {
+            perror("pwd failed");
+            return 1;
+        }
+    }
+
+    // cd
+    if (strcmp(command, "cd") == 0) {
+        if (args[2] != NULL) {
+            fprintf(stderr, "cd: too many arguments\n");
+            last_exit_status = 1;
+            return 1;
+        }
+        static char prev_dir[PATH_MAX] = "";  // Enregistrer le dernier répertoire de travail
+        char cwd[PATH_MAX];
+        getcwd(cwd, sizeof(cwd));             // Récupérez le répertoire actuel et préparez-vous à l'enregistrer dans prev_dir
+
+        const char *path = args[1];
+        if (path == NULL) {                   // S'il n'y a pas d'argument, passez à $HOME
+            path = getenv("HOME");
+        } else if (strcmp(path, "-") == 0) {  //Si le paramètre est "-", passez au dernier répertoire
+            if (prev_dir[0] == '\0') {
+                fprintf(stderr, "No previous directory\n");
+                last_exit_status = 1;
+                return 1;
+            }
+            path = prev_dir;
+        }
+        if (chdir(path) == 0) {               // mettre à jour prev_dir
+            strcpy(prev_dir, cwd);
+            last_exit_status = 0;
+            return 0;
+        } else {
+            fprintf(stderr, "cd: No such file or directory\n");
+            last_exit_status = 1;
+            return 1;
+        }
+    }
+
+    // exit
+    if (strcmp(command, "exit") == 0) {
+        if (args[2] != NULL) {    // Vérifiez s'il y a des paramètres supplémentaires
+            fprintf(stderr, "exit: too many arguments\n");
+            last_exit_status = 1;
+            return 1;
+        }
+        int exit_code = args[1] ? atoi(args[1]) : last_exit_status;     // Utiliser la variable globale last_exit_status
+        exit(exit_code);
+    }
+
+    // ftype
+    if (strcmp(command, "ftype") == 0) {
+        if (args[1] == NULL) {
+            fprintf(stderr, "Usage: ftype <file>\n");
+            return 1;
+        }
+        struct stat path_stat;
+        if (lstat(args[1], &path_stat) != 0) {
+            perror("ftype failed");
+            return 1;
+        }
+        if (S_ISREG(path_stat.st_mode)) {
+            printf("regular file\n");
+        } else if (S_ISDIR(path_stat.st_mode)) {
+            printf("directory\n");
+        } else if (S_ISLNK(path_stat.st_mode)) {
+            printf("symbolic link\n");
+        } else if (S_ISFIFO(path_stat.st_mode)) {
+            printf("named pipe\n");
+        } else {
+            printf("other\n");
+        }
+        return 0;
+    }
+
+    return -1;
+}
+
+int handle_for_loop(char *args[]) {
+    // Vérification de la syntaxe
+    if (!args[1] || strcmp(args[2], "in") != 0) {
+        fprintf(stderr, "Syntax error: for VAR in LIST { COMMAND }\n");
+        return 1;
+    }
+
+    char *variable = args[1];
+    int list_start = 3;
+    int cmd_start = 0;
+
+    // Recherche de la position de '{', pour déterminer le début des commandes
+    for (int i = list_start; args[i]; i++) {
+        if (strcmp(args[i], "{") == 0) {
+            cmd_start = i + 1;
+            break;
+        }
+    }
+
+    // Vérifier si '{' est présent et si les commandes qui suivent sont valides
+    if (cmd_start == 0 || !args[cmd_start]) {
+        fprintf(stderr, "Syntax error: missing or incomplete '{'\n");
+        return 1;
+    }
+
+    // Recherche de la position de '}', pour déterminer la fin des commandes
+    int cmd_end = cmd_start;
+    for (; args[cmd_end]; cmd_end++) {
+        if (strcmp(args[cmd_end], "}") == 0) {
+            break;
+        }
+    }
+
+    // Vérifier si '}' est présent
+    if (!args[cmd_end]) {
+        fprintf(stderr, "Syntax error: missing '}'\n");
+        return 1;
+    }
+
+    // Collecter les commandes à exécuter
+    size_t cmd_len = 0;
+    for (int i = cmd_start; i < cmd_end; i++) {
+        cmd_len += strlen(args[i]) + 1;
+    }
+
+    char *command_line = malloc(cmd_len + 1);
+    if (!command_line) {
+        perror("malloc failed");
+        return 1;
+    }
+
+    command_line[0] = '\0';
+    for (int i = cmd_start; i < cmd_end; i++) {
+        strcat(command_line, args[i]);
+        if (i < cmd_end - 1) {
+            strcat(command_line, " ");
+        }
+    }
+
+    // Collecter les éléments de la liste
+    char **list_items = malloc(100 * sizeof(char *));
+    int list_count = 0;
+
+    for (int i = list_start; i < cmd_start - 1; i++) {
+        char *list_item = args[i];
+
+        struct stat path_stat;
+        if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
+            // L'élément est un répertoire, parcourir son contenu
+            DIR *dir = opendir(list_item);
+            if (!dir) {
+                perror("opendir failed");
+                continue;
+            }
+
+            struct dirent *entry;
+            while ((entry = readdir(dir)) != NULL) {
+                if (entry->d_name[0] == '.') {
+                    continue; // Ignorer les fichiers cachés
+                }
+                char *file_path = malloc(strlen(list_item) + strlen(entry->d_name) + 2);
+                if (!file_path) {
+                    perror("malloc failed");
+                    continue;
+                }
+                sprintf(file_path, "%s/%s", list_item, entry->d_name);
+                list_items[list_count++] = file_path;
+            }
+            closedir(dir);
+        } else {
+            // Ajoute directement à la liste
+            list_items[list_count++] = strdup(list_item);
+        }
+    }
+
+    // Parcourir les éléments de la liste et exécuter les commandes
+    for (int i = 0; i < list_count; i++) {
+        char *list_item = list_items[i];
+
+        // Définir la variable d'environnement
+        if (setenv(variable, list_item, 1) != 0) {
+            perror("setenv failed");
+            free(command_line);
+            return 1;
+        }
+
+        // Remplacer la variable dans la commande
+        char *resolved_command = replace_variable(command_line, variable, list_item);
+        if (!resolved_command) {
+            perror("replace_variable failed");
+            continue;
+        }
+
+        // Analyser la commande
+        char **cmd_args = analyse_input(resolved_command);
+        if (cmd_args && cmd_args[0]) {
+            last_exit_status = execute_command(cmd_args[0], cmd_args); // 假设 execute_command 在 executeur.h
+        }
+
+        free(cmd_args);
+        free(resolved_command);
+    }
+
+    // Libérer la mémoire
+    for (int i = 0; i < list_count; i++) {
+        free(list_items[i]);
+    }
+    free(list_items);
+    free(command_line);
+    return 0;
+}
+
+int is_internal_command(char *command) {
+    return strcmp(command, "pwd") == 0 ||
+           strcmp(command, "cd") == 0 ||
+           strcmp(command, "exit") == 0 ||
+           strcmp(command, "ftype") == 0 ||
+           strcmp(command, "for") == 0; 
+}
