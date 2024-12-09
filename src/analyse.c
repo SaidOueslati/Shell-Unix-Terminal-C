@@ -4,7 +4,7 @@
 
 char **analyse_input(char *input) {
     // allouer la mémoire au tableau de paramètres pour stocker les commandes et les paramètres divisés
-    char **args = malloc(100 * sizeof(char*));
+    char **args = calloc(100, sizeof(char*));
     int i = 0;
 
     // Utilisez strtok pour diviser la chaîne saisie par l'utilisateur une par une, en utilisant des espaces comme délimiteur.

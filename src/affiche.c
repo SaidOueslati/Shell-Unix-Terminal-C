@@ -9,26 +9,31 @@
 #endif
 
 char *get_affiche(int last_exit_status) {
-    char cwd[PATH_MAX]; // répertoire de travail actuel
+    char cwd[PATH_MAX];
     if (getcwd(cwd, sizeof(cwd)) == NULL) {
         perror("getcwd failed");
         exit(EXIT_FAILURE);
     }
 
-    // longueur max affichée (hors caractères de contrôle de couleur)
     const size_t max_display_length = 30;
-    const int color_length = 14; // longueur des caractères de contrôle de couleur, comme \001\033[32m\002
-
-    char display_path[max_display_length + 1]; // stocke le chemin tronqué
+    const int color_length = 14; // 长度包括颜色代码
+    char display_path[max_display_length + 1];
     size_t cwd_len = strlen(cwd);
 
-    if (cwd_len > max_display_length - 3) {
-        snprintf(display_path, sizeof(display_path), "...%s", cwd + cwd_len - (max_display_length - 8));
+    // 动态计算退出状态占用的字符长度
+    char status[16];
+    snprintf(status, sizeof(status), "%d", last_exit_status); // 转换退出状态为字符串
+    size_t status_length = strlen(status); // 计算退出状态的长度
+
+    // 动态调整路径部分的长度
+    size_t available_length = max_display_length - 2 - status_length; // 扣除退出状态和 "[ ]"
+    if (cwd_len > available_length) {
+        snprintf(display_path, sizeof(display_path), "...%s", cwd + cwd_len - available_length + 5);
     } else {
         snprintf(display_path, sizeof(display_path), "%s", cwd);
     }
 
-    // allocation mémoire : longueur du chemin affiché + longueur de l'état + longueur des caractères de contrôle + espace supplémentaire pour la sécurité
+    // 分配足够的内存
     size_t prompt_size = strlen(display_path) + color_length + 20;
     char *prompt = malloc(prompt_size);
     if (prompt == NULL) {
@@ -36,10 +41,9 @@ char *get_affiche(int last_exit_status) {
         exit(EXIT_FAILURE);
     }
 
-    // formate le prompt, incluant les couleurs et l'état
     snprintf(prompt, prompt_size,
              "\001\033[%sm\002[%d]\001\033[34m\002%s\001\033[00m\002$ ",
-             last_exit_status == 0 ? "32" : "91", // Vert pour succès, rouge pour échec
+             last_exit_status == 0 ? "32" : "91",
              last_exit_status, display_path);
 
     return prompt;
