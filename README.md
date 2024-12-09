@@ -1,4 +1,4 @@
 # Projet_SY5
 
-compile: make clean && make<br\>
+compile: make clean && make<br/>
 execute: ./fsh
