@@ -13,21 +13,23 @@ extern int last_exit_status;
 #define PATH_MAX 4096
 #endif
 
-
-extern int last_exit_status;
 char *replace_variable(const char *command, const char *variable, const char *value);
 int execute_command(char *command, char *args[]);
 
 int handle_internal_command(char *command, char *args[]) {
+    char buffer[256];
+
     // pwd
     if (strcmp(command, "pwd") == 0) {
         if (args[1] != NULL) { // Vérifiez s'il y a des paramètres supplémentaires
-            fprintf(stderr, "pwd: extra: invalid argument\n");
+            const char *error_msg = "pwd: extra: invalid argument\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
         char cwd[PATH_MAX];
         if (getcwd(cwd, sizeof(cwd)) != NULL) {
-            printf("%s\n", cwd);
+            write(STDOUT_FILENO, cwd, strlen(cwd));
+            write(STDOUT_FILENO, "\n", 1);
             return 0;
         } else {
             perror("pwd failed");
@@ -38,7 +40,8 @@ int handle_internal_command(char *command, char *args[]) {
     // cd
     if (strcmp(command, "cd") == 0) {
         if (args[2] != NULL) {
-            fprintf(stderr, "cd: too many arguments\n");
+            const char *error_msg = "cd: too many arguments\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
             last_exit_status = 1;
             return 1;
         }
@@ -49,9 +52,10 @@ int handle_internal_command(char *command, char *args[]) {
         const char *path = args[1];
         if (path == NULL) {                   // S'il n'y a pas d'argument, passez à $HOME
             path = getenv("HOME");
-        } else if (strcmp(path, "-") == 0) {  //Si le paramètre est "-", passez au dernier répertoire
+        } else if (strcmp(path, "-") == 0) {  // Si le paramètre est "-", passez au dernier répertoire
             if (prev_dir[0] == '\0') {
-                fprintf(stderr, "No previous directory\n");
+                const char *error_msg = "No previous directory\n";
+                write(STDERR_FILENO, error_msg, strlen(error_msg));
                 last_exit_status = 1;
                 return 1;
             }
@@ -62,7 +66,8 @@ int handle_internal_command(char *command, char *args[]) {
             last_exit_status = 0;
             return 0;
         } else {
-            fprintf(stderr, "cd: No such file or directory\n");
+            const char *error_msg = "cd: No such file or directory\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
             last_exit_status = 1;
             return 1;
         }
@@ -71,7 +76,8 @@ int handle_internal_command(char *command, char *args[]) {
     // exit
     if (strcmp(command, "exit") == 0) {
         if (args[2] != NULL) {    // Vérifiez s'il y a des paramètres supplémentaires
-            fprintf(stderr, "exit: too many arguments\n");
+            const char *error_msg = "exit: too many arguments\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
             last_exit_status = 1;
             return 1;
         }
@@ -82,7 +88,8 @@ int handle_internal_command(char *command, char *args[]) {
     // ftype
     if (strcmp(command, "ftype") == 0) {
         if (args[1] == NULL) {
-            fprintf(stderr, "Usage: ftype <file>\n");
+            const char *error_msg = "Usage: ftype <file>\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
         struct stat path_stat;
@@ -91,15 +98,20 @@ int handle_internal_command(char *command, char *args[]) {
             return 1;
         }
         if (S_ISREG(path_stat.st_mode)) {
-            printf("regular file\n");
+            const char *msg = "regular file\n";
+            write(STDOUT_FILENO, msg, strlen(msg));
         } else if (S_ISDIR(path_stat.st_mode)) {
-            printf("directory\n");
+            const char *msg = "directory\n";
+            write(STDOUT_FILENO, msg, strlen(msg));
         } else if (S_ISLNK(path_stat.st_mode)) {
-            printf("symbolic link\n");
+            const char *msg = "symbolic link\n";
+            write(STDOUT_FILENO, msg, strlen(msg));
         } else if (S_ISFIFO(path_stat.st_mode)) {
-            printf("named pipe\n");
+            const char *msg = "named pipe\n";
+            write(STDOUT_FILENO, msg, strlen(msg));
         } else {
-            printf("other\n");
+            const char *msg = "other\n";
+            write(STDOUT_FILENO, msg, strlen(msg));
         }
         return 0;
     }
@@ -108,9 +120,9 @@ int handle_internal_command(char *command, char *args[]) {
 }
 
 int handle_for_loop(char *args[]) {
-    // Vérification de la syntaxe
     if (!args[1] || strcmp(args[2], "in") != 0) {
-        fprintf(stderr, "Syntax error: for VAR in LIST { COMMAND }\n");
+        const char *error_msg = "Syntax error: for VAR in LIST { COMMAND }\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
@@ -128,7 +140,8 @@ int handle_for_loop(char *args[]) {
 
     // Vérifier si '{' est présent et si les commandes qui suivent sont valides
     if (cmd_start == 0 || !args[cmd_start]) {
-        fprintf(stderr, "Syntax error: missing or incomplete '{'\n");
+        const char *error_msg = "Syntax error: missing or incomplete '{'\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
@@ -142,7 +155,8 @@ int handle_for_loop(char *args[]) {
 
     // Vérifier si '}' est présent
     if (!args[cmd_end]) {
-        fprintf(stderr, "Syntax error: missing '}'\n");
+        const char *error_msg = "Syntax error: missing '}'\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
