@@ -1,3 +1,4 @@
+#define _GNU_SOURCE
 #include "internes.h"
 #include "analyse.h"
 #include <stdio.h>
@@ -7,14 +8,16 @@
 #include <unistd.h>
 #include <dirent.h>
 #include <limits.h>
+#include "command.h"
+#include "executeur.h"
 
 extern int last_exit_status;
+extern int signal_interrupted;
 #ifndef PATH_MAX
 #define PATH_MAX 4096
 #endif
 
 char *replace_variable(const char *command, const char *variable, const char *value);
-int execute_command(char *command, char *args[]);
 
 int handle_internal_command(char *command, char *args[]) {
     char buffer[256];
@@ -114,6 +117,10 @@ int handle_internal_command(char *command, char *args[]) {
             write(STDOUT_FILENO, msg, strlen(msg));
         }
         return 0;
+    }
+
+    if (strcmp(command, "for") == 0) {
+        return handle_for_loop(args);
     }
 
     return -1;
@@ -237,10 +244,16 @@ int handle_for_loop(char *args[]) {
         // Analyser la commande
         char **cmd_args = analyse_input(resolved_command);
         if (cmd_args && cmd_args[0]) {
-            last_exit_status = execute_command(cmd_args[0], cmd_args); // 假设 execute_command 在 executeur.h
+            command_t *sub_cmd = parse_command(cmd_args);
+            if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
+                execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
+            }
+
+            free_command(sub_cmd);
+            free(cmd_args);
         }
 
-        free(cmd_args);
+
         free(resolved_command);
     }
 
