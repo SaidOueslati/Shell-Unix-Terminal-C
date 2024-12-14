@@ -53,14 +53,19 @@ command_t *parse_command(char **tokens) {
     for (int i = 0; tokens[i]; i++) {
         if (strcmp(tokens[i], "<") == 0) {
             if (!tokens[i+1]) {
-                fprintf(stderr, "Syntax error: missing file after <\n");
+                const char *error_msg = "Syntax error: missing file after <\n";
+                write(STDERR_FILENO, error_msg, strlen(error_msg));
                 free_command(cmd);
                 return NULL;
             }
             cmd->infile = strdup(tokens[++i]);
         } else if (strcmp(tokens[i], ">") == 0 || strcmp(tokens[i], "2>") == 0) {
             if (!tokens[i+1]) {
-                fprintf(stderr, "Syntax error: missing file after %s\n", tokens[i]);
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
                 free_command(cmd);
                 return NULL;
             }
@@ -73,7 +78,12 @@ command_t *parse_command(char **tokens) {
             }
         } else if (strcmp(tokens[i], ">|") == 0 || strcmp(tokens[i], "2>|") == 0) {
             if (!tokens[i+1]) {
-                fprintf(stderr, "Syntax error: missing file after %s\n", tokens[i]);
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
+
                 free_command(cmd);
                 return NULL;
             }
@@ -86,7 +96,11 @@ command_t *parse_command(char **tokens) {
             }
         } else if (strcmp(tokens[i], ">>") == 0 || strcmp(tokens[i], "2>>") == 0) {
             if (!tokens[i+1]) {
-                fprintf(stderr, "Syntax error: missing file after %s\n", tokens[i]);
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
                 free_command(cmd);
                 return NULL;
             }
