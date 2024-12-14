@@ -11,7 +11,6 @@
 #include "command.h"
 
 
-
 char *replace_variable(const char *command, const char *variable, const char *value) {
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
@@ -183,17 +182,17 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
 
     if (is_internal_command(cmd->args[0])) {
 
-        // 内部命令: 
-        // 对内部命令来说，可根据需求决定是否支持重定向
-        // 如果需要重定向：
+        // Commandes internes
+        // Pour les commandes internes, la prise en charge de la redirection peut être déterminée sur demande
+        // Si la redirection est nécessaire :
         int backup_stdin = dup(STDIN_FILENO);
         int backup_stdout = dup(STDOUT_FILENO);
         int backup_stderr = dup(STDERR_FILENO);
 
         if (setup_redirections(cmd) < 0) {
-            // 重定向失败
+            // Échec de la redirection
             *last_exit_status = 1;
-            // 恢复描述符
+            // descripteur de récupération
             dup2(backup_stdin, STDIN_FILENO);
             dup2(backup_stdout, STDOUT_FILENO);
             dup2(backup_stderr, STDERR_FILENO);
@@ -205,7 +204,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
 
         int status = handle_internal_command(cmd->args[0], cmd->args);
 
-        // 恢复标准输入输出错误
+        // Récupération des erreurs d'entrée/sortie standard
         dup2(backup_stdin, STDIN_FILENO);
         dup2(backup_stdout, STDOUT_FILENO);
         dup2(backup_stderr, STDERR_FILENO);
@@ -216,10 +215,10 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
         *last_exit_status = status;
         return status;
     } else {
-        // 外部命令
+        // commandes externes
         pid_t pid = fork();
         if (pid == 0) {
-            // 子进程
+            // sous-processus
             if (setup_redirections(cmd) < 0) {
                 exit(1);
             }
@@ -233,7 +232,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                 *last_exit_status = WEXITSTATUS(status);
                 return *last_exit_status;
             } else if (WIFSIGNALED(status)) {
-                // 被信号中断
+                // interrompu par un signal
                 *signal_interrupted = 1;
                 *last_exit_status = 255;
                 return 255;

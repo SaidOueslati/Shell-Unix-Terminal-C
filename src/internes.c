@@ -120,7 +120,6 @@ int handle_internal_command(char *command, char *args[]) {
     }
 
     if (strcmp(command, "for") == 0) {
-        // 调用for循环处理函数
         return handle_for_loop(args);
     }
 

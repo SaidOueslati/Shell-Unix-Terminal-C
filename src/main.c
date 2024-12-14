@@ -8,13 +8,13 @@
 #include "executeur.h"
 #include "command.h"
 
-// 全局变量记录最后退出状态和信号中断状态
+// Variable globale permettant d'enregistrer le dernier état de sortie et de signaler l'état d'interruption.
 int last_exit_status = 0;
 int signal_interrupted = 0;
 
 void sigint_handler(int signo) {
     signal_interrupted = 1; 
-    // 不立即结束程序，在当前命令执行后体现
+    // Ne met pas fin au programme immédiatement, mais se répercute après l'exécution de la commande en cours.
 }
 
 int main() {
@@ -39,7 +39,7 @@ int main() {
         char **tokens = analyse_input(input);
         command_t *cmd = parse_command(tokens);
 
-        // 释放 tokens
+        //Libérer les tokens
         {
             int i=0;
             while(tokens && tokens[i]) {
@@ -56,10 +56,6 @@ int main() {
         }
 
         free(input);
-
-        // 重置signal_interrupted在显示下一个prompt时可以决定颜色和状态
-        // 这里的策略是：如果收到了SIGINT，就在本轮结束显示[SIG]，下轮重置？
-        // 视题意而定，这里不重置让下个prompt显示SIG状态。
     }
 
     return 0;
