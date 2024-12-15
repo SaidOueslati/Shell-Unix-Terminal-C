@@ -9,42 +9,63 @@
 #include "internes.h"
 #include "externes.h"
 #include "command.h"
+#include <ctype.h>
 
+extern int last_exit_status;
+extern int signal_interrupted;
 
+// replace_variable 函数定义
 char *replace_variable(const char *command, const char *variable, const char *value) {
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
     }
 
-    size_t var_len = strlen(variable);      // Nom de la variable
-    size_t value_len = strlen(value);       // Index de début de la liste
-    size_t command_len = strlen(command);   // Index de début des commandes
+    size_t var_len = strlen(variable);
+    size_t value_len = strlen(value);
+    size_t command_len = strlen(command);
 
-    // Calculer la longueur maximale de la chaîne résultante
-    size_t max_result_len = command_len + value_len * 10;  // Estimer la longueur maximale après remplacement
+    size_t max_result_len = command_len + value_len * 10;
     char *result = malloc(max_result_len + 1);
     if (!result) {
-        perror("malloc failed");
+        fprintf(stderr, "Error: malloc failed while replacing variable '%s' in command '%s'\n", variable, command);
         exit(EXIT_FAILURE);
     }
 
     size_t res_idx = 0;
-    for (size_t i = 0; i < command_len;) {
-        if (command[i] == '$' && command[i + 1] == variable[0]) {
-            // Remplacer $VAR par la valeur
-            strcpy(&result[res_idx], value);
-            res_idx += value_len;
-            i += 2; // Sauter $VAR
-        } else {
-            result[res_idx++] = command[i++];
+    size_t i = 0;
+
+    while (i < command_len) {
+        if (command[i] == '$') {
+            if (command[i + 1] == '{') {
+                size_t j = i + 2;
+                while (j < command_len && command[j] != '}') {
+                    j++;
+                }
+                if (j < command_len && (j - (i + 2)) == var_len && strncmp(&command[i + 2], variable, var_len) == 0) {
+                    strcpy(&result[res_idx], value);
+                    res_idx += value_len;
+                    i = j + 1;
+                    continue;
+                }
+            } else {
+                if (strncmp(&command[i + 1], variable, var_len) == 0 && 
+                    (i + 1 + var_len == command_len || !isalnum((unsigned char)command[i + 1 + var_len]))) {
+                    strcpy(&result[res_idx], value);
+                    res_idx += value_len;
+                    i += 1 + var_len;
+                    continue;
+                }
+            }
         }
+
+        result[res_idx++] = command[i++];
     }
+
     result[res_idx] = '\0';
 
     return result;
 }
 
-// 解析tokens，提取重定向和参数
 command_t *parse_command(char **tokens) {
     command_t *cmd = calloc(1, sizeof(command_t));
     cmd->args = calloc(100, sizeof(char*));
