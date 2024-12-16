@@ -9,16 +9,11 @@
 #include "internes.h"
 #include "externes.h"
 #include "command.h"
-<<<<<<< HEAD
-
-=======
 #include <ctype.h>
->>>>>>> main
 
 extern int last_exit_status;
 extern int signal_interrupted;
 
-// replace_variable 函数定义
 char *replace_variable(const char *command, const char *variable, const char *value) {
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
@@ -70,10 +65,6 @@ char *replace_variable(const char *command, const char *variable, const char *va
     return result;
 }
 
-<<<<<<< HEAD
-// 解析tokens，提取重定向和参数
-=======
->>>>>>> main
 command_t *parse_command(char **tokens) {
     command_t *cmd = calloc(1, sizeof(command_t));
     cmd->args = calloc(100, sizeof(char*));

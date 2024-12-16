@@ -10,8 +10,6 @@
 #include <limits.h>
 #include "command.h"
 #include "executeur.h"
-#include "command.h"
-#include "executeur.h"
 
 extern int last_exit_status;
 extern int signal_interrupted;
