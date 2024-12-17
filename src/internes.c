@@ -140,14 +140,14 @@ int handle_internal_command(char *command, char *args[]) {
 
     // if
     if (strcmp(command, "if") == 0) {
-        // 检查是否存在条件
+        // Vérifier si une condition existe
         if (args[1] == NULL) {
-            const char *error_msg = "Syntax error: missing condition in if statement\n";
+            const char *error_msg = "Erreur de syntaxe : condition manquante dans l'instruction if\n";
             write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
 
-        // 找到条件命令的结束位置，即 ']'
+        // Trouver la position de fin de la commande conditionnelle, c'est-à-dire ']'
         int condition_end = -1;
         for (int i = 1; args[i] != NULL; i++) {
             if (strcmp(args[i], "]") == 0) {
@@ -157,55 +157,55 @@ int handle_internal_command(char *command, char *args[]) {
         }
 
         if (condition_end == -1) {
-            const char *error_msg = "Syntax error: missing ']'\n";
+            const char *error_msg = "Erreur de syntaxe : ']' manquant\n";
             write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
 
-        // 提取条件命令参数，例如 [ 1 -eq 1 ]
-        int condition_arg_count = condition_end - 1; // 排除 'if' 和 ']'
+        // Extraire les arguments de la commande conditionnelle, par exemple [ 1 -eq 1 ]
+        int condition_arg_count = condition_end - 1; // Exclure 'if' et ']'
         char **condition_args = malloc((condition_arg_count + 1) * sizeof(char *));
         if (!condition_args) {
-            perror("malloc failed");
+            perror("Échec de l'allocation de mémoire avec malloc");
             return 1;
         }
-        for (int i = 1; i <= condition_end; i++) { // 包括 ']'
+        for (int i = 1; i <= condition_end; i++) { // Inclure ']'
             condition_args[i - 1] = args[i];
         }
         condition_args[condition_arg_count] = NULL;
 
-        // 调试输出：打印条件命令的参数
+        // Sortie de débogage : afficher les arguments de la commande conditionnelle
         //printf("Condition command:\n");
         for (int i = 0; condition_args[i] != NULL; i++) {
             //printf("  Arg[%d]: %s\n", i, condition_args[i]);
         }
 
-        // 解析条件命令
+        // Analyser la commande conditionnelle
         command_t *test_cmd = parse_command(condition_args);
         if (test_cmd == NULL) {
             free(condition_args);
-            return 1; // 解析失败
+            return 1; // Échec de l'analyse
         }
 
-        // 执行条件命令
+        // Exécuter la commande conditionnelle
         int test_result = execute_command(test_cmd, &last_exit_status, &signal_interrupted);
         free_command(test_cmd);
         free(condition_args);
 
-        // 找到 '{' 开始的位置
+        // Trouver la position de début de '{'
         int cmd_start = condition_end + 1;
         while (args[cmd_start] != NULL && strcmp(args[cmd_start], "{") != 0) {
             cmd_start++;
         }
 
         if (args[cmd_start] == NULL) {
-            const char *error_msg = "Syntax error: missing '{' in if statement\n";
+            const char *error_msg = "Erreur de syntaxe : '{' manquant dans l'instruction if\n";
             write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
-        cmd_start++; // 跳过 '{'
+        cmd_start++; // Passer '{'
 
-        // 如果条件为真，执行 '{ ... }' 中的命令
+        // Si la condition est vraie, exécuter les commandes entre '{' et '}'
         if (test_result == 0) {
             while (args[cmd_start] != NULL && strcmp(args[cmd_start], "}") != 0) {
                 if (strcmp(args[cmd_start], ";") == 0) {
@@ -213,7 +213,7 @@ int handle_internal_command(char *command, char *args[]) {
                     continue;
                 }
 
-                // 解析并执行命令
+                // Analyser et exécuter la commande
                 char **cmd_args = analyse_input(args[cmd_start]);
                 if (cmd_args && cmd_args[0]) {
                     command_t *cmd = parse_command(cmd_args);
@@ -222,7 +222,7 @@ int handle_internal_command(char *command, char *args[]) {
                         free_command(cmd);
                     }
 
-                    // 释放 cmd_args 分配的内存
+                    // Libérer la mémoire allouée pour cmd_args
                     for (int j = 0; cmd_args[j]; j++) {
                         free(cmd_args[j]);
                     }
@@ -231,24 +231,24 @@ int handle_internal_command(char *command, char *args[]) {
                 cmd_start++;
             }
         } else {
-            // 如果条件为假，处理 'else' 语句
+            // Si la condition est fausse, traiter l'instruction 'else'
             int else_start = condition_end + 1;
-            // 找到 '}'
+            // Trouver '}'
             while (args[else_start] != NULL && strcmp(args[else_start], "}") != 0) {
                 else_start++;
             }
-            if (args[else_start] != NULL) else_start++; // 跳过 '}'
+            if (args[else_start] != NULL) else_start++; // Passer '}'
 
-            // 检查是否有 'else'
+            // Vérifier s'il y a un 'else'
             if (args[else_start] != NULL && strcmp(args[else_start], "else") == 0) {
-                else_start++; // 跳过 'else'
+                else_start++; // Passer 'else'
 
                 if (args[else_start] == NULL || strcmp(args[else_start], "{") != 0) {
-                    const char *error_msg = "Syntax error: missing '{' after else\n";
+                    const char *error_msg = "Erreur de syntaxe : '{' manquant après else\n";
                     write(STDERR_FILENO, error_msg, strlen(error_msg));
                     return 1;
                 }
-                else_start++; // 跳过 '{'
+                else_start++; // Passer '{'
 
                 while (args[else_start] != NULL && strcmp(args[else_start], "}") != 0) {
                     if (strcmp(args[else_start], ";") == 0) {
@@ -256,7 +256,7 @@ int handle_internal_command(char *command, char *args[]) {
                         continue;
                     }
 
-                    // 解析并执行命令
+                    // Analyser et exécuter la commande
                     char **cmd_args = analyse_input(args[else_start]);
                     if (cmd_args && cmd_args[0]) {
                         command_t *cmd = parse_command(cmd_args);
@@ -265,7 +265,7 @@ int handle_internal_command(char *command, char *args[]) {
                             free_command(cmd);
                         }
 
-                        // 释放 cmd_args 分配的内存
+                        // Libérer la mémoire allouée pour cmd_args
                         for (int j = 0; cmd_args[j]; j++) {
                             free(cmd_args[j]);
                         }
