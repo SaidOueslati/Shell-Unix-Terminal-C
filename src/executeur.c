@@ -106,6 +106,55 @@ int execute_command(char *command, char *args[]) {
         return -1;
     }
 
+    // if
+    if (strcmp(command, "if") == 0) {
+    // On vérifie la condition (TEST)
+    char **test_args = &args[1]; // les arguments après "if"
+    int test_result = execute_command(test_args[0], test_args);
+
+    if (test_result == 0) {
+        // Exécuter la commande entre { }
+        // On cherche l'accolade ouvrante '{' dans args[]
+        int i = 2; // Commencer après "if" et l'argument de test
+        while (args[i] != NULL) {
+            if (strcmp(args[i], "{") == 0) { // Trouver le début du bloc
+                i++; // Passer au premier argument de la commande à exécuter
+                while (args[i] != NULL) {
+                    if (strcmp(args[i], "}") == 0) { // Trouver la fin du bloc
+                        break;
+                    }
+                    // Exécuter la commande à l'intérieur du bloc
+                    execute_command(args[i], &args[i]);
+                    i++;
+                }
+                break;
+            }
+            i++;
+        }
+    } else {
+        // Gérer le cas "else" si la condition échoue
+        int i = 2;
+        while (args[i] != NULL) {
+            if (strcmp(args[i], "else") == 0) { // Trouver "else"
+                i++; // Passer à la commande après "else"
+                if (args[i] != NULL && strcmp(args[i], "{") == 0) { // Si "{" existe
+                    i++; // Passer au premier argument à exécuter
+                    while (args[i] != NULL) {
+                        if (strcmp(args[i], "}") == 0) { // Fin du bloc
+                            break;
+                        }
+                        // Exécuter les commandes dans le bloc "else"
+                        execute_command(args[i], &args[i]);
+                        i++;
+                    }
+                }
+                break;
+            }
+            i++;
+        }
+    }
+}
+
     fprintf(stderr, "Command not recognized: %s\n", command);
     return -1;
 }
