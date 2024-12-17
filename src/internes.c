@@ -142,47 +142,82 @@ int handle_internal_command(char *command, char *args[]) {
     if (strcmp(command, "if") == 0) {
         // On vérifie la condition (TEST)
         char **test_args = &args[1]; // les arguments après "if"
-        int test_result = execute_command(test_args[0], test_args);
+        if (test_args[0] == NULL) {
+            const char *error_msg = "if: missing condition\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
+            return 1;
+        }
+
+        int test_result = system(test_args[0]); // Exécuter la condition
 
         if (test_result == 0) {
             // Exécuter la commande entre { }
-            // On cherche l'accolade ouvrante '{' dans args[]
             int i = 2; // Commencer après "if" et l'argument de test
+            while (args[i] != NULL && strcmp(args[i], "{") != 0) {
+                i++; // Chercher l'accolade ouvrante '{'
+            }
+            if (args[i] == NULL) {
+                const char *error_msg = "if: missing '{'\n";
+                write(STDERR_FILENO, error_msg, strlen(error_msg));
+                return 1;
+            }
+            i++; // Passer après '{'
+
             while (args[i] != NULL) {
-                if (strcmp(args[i], "{") == 0) { // Trouver le début du bloc
-                    i++; // Passer au premier argument de la commande à exécuter
-                    while (args[i] != NULL) {
-                        if (strcmp(args[i], "}") == 0) { // Trouver la fin du bloc
-                            break;
+                if (strcmp(args[i], "}") == 0) {
+                    break; // Fin du bloc
+                }
+                // Découper et exécuter chaque commande
+                char **cmd_args = analyse_input(args[i]);
+                if (cmd_args && cmd_args[0]) {
+                    if (is_internal_command(cmd_args[0])) {
+                        handle_internal_command(cmd_args[0], cmd_args);
+                    } else {
+                        command_t *cmd = parse_command(cmd_args);
+                        if (cmd && cmd->args && cmd->args[0]) {
+                            execute_command(cmd, &last_exit_status, &signal_interrupted);
                         }
-                        // Exécuter la commande à l'intérieur du bloc
-                        execute_command(args[i], &args[i]);
-                        i++;
+                        free_command(cmd);
                     }
-                    break;
+                    free(cmd_args);
                 }
                 i++;
             }
         } else {
             // Gérer le cas "else" si la condition échoue
             int i = 2;
-            while (args[i] != NULL) {
-                if (strcmp(args[i], "else") == 0) { // Trouver "else"
-                    i++; // Passer à la commande après "else"
-                    if (args[i] != NULL && strcmp(args[i], "{") == 0) { // Si "{" existe
-                        i++; // Passer au premier argument à exécuter
-                        while (args[i] != NULL) {
-                            if (strcmp(args[i], "}") == 0) { // Fin du bloc
-                                break;
-                            }
-                            // Exécuter les commandes dans le bloc "else"
-                            execute_command(args[i], &args[i]);
-                            i++;
-                        }
-                    }
-                    break;
-                }
+            while (args[i] != NULL && strcmp(args[i], "else") != 0) {
                 i++;
+            }
+            if (args[i] != NULL && strcmp(args[i], "else") == 0) {
+                i++; // Passer après "else"
+                if (args[i] == NULL || strcmp(args[i], "{") != 0) {
+                    const char *error_msg = "else: missing '{'\n";
+                    write(STDERR_FILENO, error_msg, strlen(error_msg));
+                    return 1;
+                }
+                i++; // Passer après '{'
+
+                while (args[i] != NULL) {
+                    if (strcmp(args[i], "}") == 0) {
+                        break; // Fin du bloc "else"
+                    }
+                    // Découper et exécuter chaque commande
+                    char **cmd_args = analyse_input(args[i]);
+                    if (cmd_args && cmd_args[0]) {
+                        if (is_internal_command(cmd_args[0])) {
+                            handle_internal_command(cmd_args[0], cmd_args);
+                        } else {
+                            command_t *cmd = parse_command(cmd_args);
+                            if (cmd && cmd->args && cmd->args[0]) {
+                                execute_command(cmd, &last_exit_status, &signal_interrupted);
+                            }
+                            free_command(cmd);
+                        }
+                        free(cmd_args);
+                    }
+                    i++;
+                }
             }
         }
     }
