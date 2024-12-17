@@ -1,160 +1,284 @@
-#include "executeur.h"
+#define _GNU_SOURCE
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/stat.h>
-#include <limits.h>
+#include <fcntl.h>
 #include <sys/wait.h>
-#include <sys/types.h> 
+#include "executeur.h"
+#include "internes.h"
+#include "externes.h"
+#include "command.h"
+#include <ctype.h>
 
-int lstat(const char *restrict path, struct stat *restrict buf);
 extern int last_exit_status;
-#ifndef PATH_MAX
-#define PATH_MAX 4096
-#endif
+extern int signal_interrupted;
 
-int execute_command(char *command, char *args[]) {
-    // pwd
-    if (strcmp(command, "pwd") == 0) {
-        char cwd[PATH_MAX];
-        if (getcwd(cwd, sizeof(cwd)) != NULL) {
-            printf("%s\n", cwd);
-            return 0;
-        } else {
-            perror("pwd failed");
-            return 1;
-        }
+// replace_variable 函数定义
+char *replace_variable(const char *command, const char *variable, const char *value) {
+    if (!command || !variable || !value) {
+        return strdup(command ? command : "");
     }
 
-    // cd
-    if (strcmp(command, "cd") == 0) {
-        static char prev_dir[PATH_MAX] = "";  // Enregistrer le dernier répertoire de travail
-        char cwd[PATH_MAX];
-        getcwd(cwd, sizeof(cwd));             // Récupérez le répertoire actuel et préparez-vous à l'enregistrer dans prev_dir
+    size_t var_len = strlen(variable);
+    size_t value_len = strlen(value);
+    size_t command_len = strlen(command);
 
-        const char *path = args[1];
-        if (path == NULL) {                    // S'il n'y a pas d'argument, passez à $HOME
-            path = getenv("HOME");
-        } else if (strcmp(path, "-") == 0) {   //Si le paramètre est "-", passez au dernier répertoire
-            if (prev_dir[0] == '\0') {
-                fprintf(stderr, "No previous directory\n");
-                return 1;
-            }
-            path = prev_dir;
-        }
-        if (chdir(path) == 0) {
-            strcpy(prev_dir, cwd);             // mettre à jour prev_dir
-            return 0;
-        } else {
-            fprintf(stderr, "cd: No such file or directory\n");
-            return 1;
-        }
-    }
-
-    // exit
-    if (strcmp(command, "exit") == 0) {
-        int exit_code = args[1] ? atoi(args[1]) : last_exit_status; // Utiliser la variable globale last_exit_status
-        exit(exit_code);
-    }
-
-    // ftype
-    if (strcmp(command, "ftype") == 0) {
-        if (args[1] == NULL) {
-            fprintf(stderr, "Usage: ftype <file>\n");
-            return 1;
-        }
-        struct stat path_stat;
-        if (lstat(args[1], &path_stat) != 0) {
-            perror("ftype failed");
-            return 1;
-        }
-
-        if (S_ISREG(path_stat.st_mode)) {
-            printf("regular file\n");
-        } else if (S_ISDIR(path_stat.st_mode)) {
-            printf("directory\n");
-        } else if (S_ISLNK(path_stat.st_mode)) {
-            printf("symbolic link\n");
-        } else if (S_ISFIFO(path_stat.st_mode)) {
-            printf("named pipe\n");
-        } else {
-            printf("other\n");
-        }
-        return 0;
-    }
-    // execvp
-    pid_t pid = fork(); // Création d'un processus enfant
-    if (pid == 0) {
-        // Processus enfant : exécute la commande externe
-        execvp(command, args);
-        // Si execvp échoue, affiche une erreur et termine l'enfant
-        perror("execvp failed");
+    size_t max_result_len = command_len + value_len * 10;
+    char *result = malloc(max_result_len + 1);
+    if (!result) {
+        fprintf(stderr, "Error: malloc failed while replacing variable '%s' in command '%s'\n", variable, command);
         exit(EXIT_FAILURE);
-    } else if (pid > 0) {
-        // Processus parent : attend la fin de l'exécution de l'enfant
-        int status;
-        waitpid(pid, &status, 0); // Attend la fin du processus enfant
-        if (WIFEXITED(status)) {
-            return WEXITSTATUS(status);
-        } else {
-            return -1;
-        }
-    } else {
-        // Si fork échoue
-        perror("fork failed");
-        return -1;
     }
 
-    // if
-    if (strcmp(command, "if") == 0) {
-    // On vérifie la condition (TEST)
-    char **test_args = &args[1]; // les arguments après "if"
-    int test_result = execute_command(test_args[0], test_args);
+    size_t res_idx = 0;
+    size_t i = 0;
 
-    if (test_result == 0) {
-        // Exécuter la commande entre { }
-        // On cherche l'accolade ouvrante '{' dans args[]
-        int i = 2; // Commencer après "if" et l'argument de test
-        while (args[i] != NULL) {
-            if (strcmp(args[i], "{") == 0) { // Trouver le début du bloc
-                i++; // Passer au premier argument de la commande à exécuter
-                while (args[i] != NULL) {
-                    if (strcmp(args[i], "}") == 0) { // Trouver la fin du bloc
-                        break;
-                    }
-                    // Exécuter la commande à l'intérieur du bloc
-                    execute_command(args[i], &args[i]);
-                    i++;
+    while (i < command_len) {
+        if (command[i] == '$') {
+            if (command[i + 1] == '{') {
+                size_t j = i + 2;
+                while (j < command_len && command[j] != '}') {
+                    j++;
                 }
-                break;
-            }
-            i++;
-        }
-    } else {
-        // Gérer le cas "else" si la condition échoue
-        int i = 2;
-        while (args[i] != NULL) {
-            if (strcmp(args[i], "else") == 0) { // Trouver "else"
-                i++; // Passer à la commande après "else"
-                if (args[i] != NULL && strcmp(args[i], "{") == 0) { // Si "{" existe
-                    i++; // Passer au premier argument à exécuter
-                    while (args[i] != NULL) {
-                        if (strcmp(args[i], "}") == 0) { // Fin du bloc
-                            break;
-                        }
-                        // Exécuter les commandes dans le bloc "else"
-                        execute_command(args[i], &args[i]);
-                        i++;
-                    }
+                if (j < command_len && (j - (i + 2)) == var_len && strncmp(&command[i + 2], variable, var_len) == 0) {
+                    strcpy(&result[res_idx], value);
+                    res_idx += value_len;
+                    i = j + 1;
+                    continue;
                 }
-                break;
+            } else {
+                if (strncmp(&command[i + 1], variable, var_len) == 0 && 
+                    (i + 1 + var_len == command_len || !isalnum((unsigned char)command[i + 1 + var_len]))) {
+                    strcpy(&result[res_idx], value);
+                    res_idx += value_len;
+                    i += 1 + var_len;
+                    continue;
+                }
             }
-            i++;
         }
+
+        result[res_idx++] = command[i++];
     }
+
+    result[res_idx] = '\0';
+
+    return result;
 }
 
-    fprintf(stderr, "Command not recognized: %s\n", command);
-    return -1;
+command_t *parse_command(char **tokens) {
+    command_t *cmd = calloc(1, sizeof(command_t));
+    cmd->args = calloc(100, sizeof(char*));
+
+    int arg_index = 0;
+    for (int i = 0; tokens[i]; i++) {
+        if (strcmp(tokens[i], "<") == 0) {
+            if (!tokens[i+1]) {
+                const char *error_msg = "Syntax error: missing file after <\n";
+                write(STDERR_FILENO, error_msg, strlen(error_msg));
+                free_command(cmd);
+                return NULL;
+            }
+            cmd->infile = strdup(tokens[++i]);
+        } else if (strcmp(tokens[i], ">") == 0 || strcmp(tokens[i], "2>") == 0) {
+            if (!tokens[i+1]) {
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
+                free_command(cmd);
+                return NULL;
+            }
+            if (tokens[i][0] == '2') {
+                cmd->errfile = strdup(tokens[++i]);
+                cmd->err_mode = NO_TRUNC;
+            } else {
+                cmd->outfile = strdup(tokens[++i]);
+                cmd->out_mode = NO_TRUNC;
+            }
+        } else if (strcmp(tokens[i], ">|") == 0 || strcmp(tokens[i], "2>|") == 0) {
+            if (!tokens[i+1]) {
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
+
+                free_command(cmd);
+                return NULL;
+            }
+            if (tokens[i][0] == '2') {
+                cmd->errfile = strdup(tokens[++i]);
+                cmd->err_mode = FORCE_TRUNC;
+            } else {
+                cmd->outfile = strdup(tokens[++i]);
+                cmd->out_mode = FORCE_TRUNC;
+            }
+        } else if (strcmp(tokens[i], ">>") == 0 || strcmp(tokens[i], "2>>") == 0) {
+            if (!tokens[i+1]) {
+                char buf[256];
+                int len = snprintf(buf, sizeof(buf), "Syntax error: missing file after %s\n", tokens[i]);
+                if (len > 0) {
+                    write(STDERR_FILENO, buf, (size_t)len);
+                }
+                free_command(cmd);
+                return NULL;
+            }
+            if (tokens[i][0] == '2') {
+                cmd->errfile = strdup(tokens[++i]);
+                cmd->err_mode = APPEND;
+            } else {
+                cmd->outfile = strdup(tokens[++i]);
+                cmd->out_mode = APPEND;
+            }
+        } else {
+            cmd->args[arg_index++] = strdup(tokens[i]);
+        }
+    }
+    cmd->args[arg_index] = NULL;
+
+    return cmd;
+}
+
+
+int setup_redirections(command_t *cmd) {
+    int fd;
+    if (cmd->infile) {
+        fd = open(cmd->infile, O_RDONLY);
+        if (fd < 0) {
+            perror("open infile failed");
+            return -1;
+        }
+        dup2(fd, STDIN_FILENO);
+        close(fd);
+    }
+
+    if (cmd->outfile) {
+        int flags = O_WRONLY | O_CREAT;
+        mode_t mode = 0666;
+        if (cmd->out_mode == NO_TRUNC) {
+            flags |= O_EXCL;
+        } else if (cmd->out_mode == FORCE_TRUNC) {
+            flags |= O_TRUNC;
+        } else if (cmd->out_mode == APPEND) {
+            flags |= O_APPEND;
+        }
+        fd = open(cmd->outfile, flags, mode);
+        if (fd < 0) {
+            perror("open outfile failed");
+            return -1;
+        }
+        dup2(fd, STDOUT_FILENO);
+        close(fd);
+    }
+
+    if (cmd->errfile) {
+        int flags = O_WRONLY | O_CREAT;
+        mode_t mode = 0666;
+        if (cmd->err_mode == NO_TRUNC) {
+            flags |= O_EXCL;
+        } else if (cmd->err_mode == FORCE_TRUNC) {
+            flags |= O_TRUNC;
+        } else if (cmd->err_mode == APPEND) {
+            flags |= O_APPEND;
+        }
+        fd = open(cmd->errfile, flags, mode);
+        if (fd < 0) {
+            perror("open errfile failed");
+            return -1;
+        }
+        dup2(fd, STDERR_FILENO);
+        close(fd);
+    }
+
+    return 0;
+}
+
+void free_command(command_t *cmd) {
+    if (!cmd) return;
+    if (cmd->args) {
+        for (int i = 0; cmd->args[i]; i++) {
+            free(cmd->args[i]);
+        }
+        free(cmd->args);
+    }
+    free(cmd->infile);
+    free(cmd->outfile);
+    free(cmd->errfile);
+    free(cmd);
+}
+
+
+int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupted) {
+    if (!cmd || !cmd->args || !cmd->args[0]) {
+        return 0;
+    }
+
+    if (is_internal_command(cmd->args[0])) {
+
+        // Commandes internes
+        // Pour les commandes internes, la prise en charge de la redirection peut être déterminée sur demande
+        // Si la redirection est nécessaire :
+        int backup_stdin = dup(STDIN_FILENO);
+        int backup_stdout = dup(STDOUT_FILENO);
+        int backup_stderr = dup(STDERR_FILENO);
+
+        if (setup_redirections(cmd) < 0) {
+            // Échec de la redirection
+            *last_exit_status = 1;
+            // descripteur de récupération
+            dup2(backup_stdin, STDIN_FILENO);
+            dup2(backup_stdout, STDOUT_FILENO);
+            dup2(backup_stderr, STDERR_FILENO);
+            close(backup_stdin);
+            close(backup_stdout);
+            close(backup_stderr);
+            return 1;
+        }
+
+        int status = handle_internal_command(cmd->args[0], cmd->args);
+
+        // Récupération des erreurs d'entrée/sortie standard
+        dup2(backup_stdin, STDIN_FILENO);
+        dup2(backup_stdout, STDOUT_FILENO);
+        dup2(backup_stderr, STDERR_FILENO);
+        close(backup_stdin);
+        close(backup_stdout);
+        close(backup_stderr);
+
+        *last_exit_status = status;
+        return status;
+    } else {
+        // commandes externes
+        pid_t pid = fork();
+        if (pid == 0) {
+            // sous-processus
+            if (setup_redirections(cmd) < 0) {
+                exit(1);
+            }
+            execvp(cmd->args[0], cmd->args);
+            perror("execvp failed");
+            exit(EXIT_FAILURE);
+        } else if (pid > 0) {
+            int status;
+            waitpid(pid, &status, 0);
+            if (WIFEXITED(status)) {
+                *last_exit_status = WEXITSTATUS(status);
+                return *last_exit_status;
+            } else if (WIFSIGNALED(status)) {
+                // interrompu par un signal
+                *signal_interrupted = 1;
+                *last_exit_status = 255;
+                return 255;
+            } else {
+                *last_exit_status = 1;
+                return 1;
+            }
+        } else {
+            perror("fork failed");
+            *last_exit_status = 1;
+            return 1;
+        }
+    }
 }
