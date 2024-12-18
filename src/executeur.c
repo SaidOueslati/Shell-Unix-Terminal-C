@@ -14,7 +14,7 @@
 extern int last_exit_status;
 extern int signal_interrupted;
 
-// replace_variable 函数定义
+// replace_variable 
 char *replace_variable(const char *command, const char *variable, const char *value) {
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
