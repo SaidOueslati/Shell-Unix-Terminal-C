@@ -254,9 +254,15 @@ int handle_for_loop(char *args[]) {
 
     // Recherche de la position de '}', pour déterminer la fin des commandes
     int cmd_end = cmd_start;
+    int nesting_level = 1;
     for (; args[cmd_end]; cmd_end++) {
-        if (strcmp(args[cmd_end], "}") == 0) {
-            break;
+        if (strcmp(args[cmd_end], "{") == 0) {
+            nesting_level++;
+        } else if (strcmp(args[cmd_end], "}") == 0) {
+            nesting_level--;
+            if (nesting_level == 0) {
+                break;
+            }
         }
     }
 
@@ -267,7 +273,7 @@ int handle_for_loop(char *args[]) {
         return 1;
     }
 
-    // Collecter les commandes à exécuter
+    // Collecter les commandes à exécuter（拼接成整体命令块）
     size_t cmd_len = 0;
     for (int i = cmd_start; i < cmd_end; i++) {
         cmd_len += strlen(args[i]) + 1;
@@ -275,8 +281,7 @@ int handle_for_loop(char *args[]) {
 
     char *command_line = malloc(cmd_len + 1);
     if (!command_line) {
-        const char *error_msg = "malloc failed\n";
-        write(STDERR_FILENO, error_msg, strlen(error_msg));
+        perror("malloc failed");
         return 1;
     }
 
@@ -289,14 +294,7 @@ int handle_for_loop(char *args[]) {
     }
 
     // Collecter les éléments de la liste
-    size_t list_capacity = 100;
-    char **list_items = malloc(list_capacity * sizeof(char *));
-    if (!list_items) {
-        const char *error_msg = "malloc failed\n";
-        write(STDERR_FILENO, error_msg, strlen(error_msg));
-        free(command_line);
-        return 1;
-    }
+    char **list_items = malloc(100 * sizeof(char *));
     int list_count = 0;
 
     for (int i = list_start; i < cmd_start - 1; i++) {
@@ -304,7 +302,7 @@ int handle_for_loop(char *args[]) {
 
         struct stat path_stat;
         if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
-
+            // L'élément est un répertoire, parcourir son contenu
             DIR *dir = opendir(list_item);
             if (!dir) {
                 perror("opendir failed");
@@ -314,182 +312,103 @@ int handle_for_loop(char *args[]) {
             struct dirent *entry;
             while ((entry = readdir(dir)) != NULL) {
                 if (entry->d_name[0] == '.') {
-                    continue;
+                    continue; // Ignorer les fichiers cachés
                 }
-
                 char *file_path = malloc(strlen(list_item) + strlen(entry->d_name) + 2);
                 if (!file_path) {
                     perror("malloc failed");
                     continue;
                 }
                 sprintf(file_path, "%s/%s", list_item, entry->d_name);
-
-                struct stat st;
-                if (stat(file_path, &st) == 0) {
-                    if (S_ISDIR(st.st_mode)) {
-                        // Ajouter le chemin du sous-répertoire
-                        list_items[list_count++] = strdup(file_path);
-                        
-                        // Traitement des fichiers dans les sous-répertoires
-                        DIR *subdir = opendir(file_path);
-                        if (subdir) {
-                            struct dirent *subentry;
-                            while ((subentry = readdir(subdir)) != NULL) {
-                                if (subentry->d_name[0] == '.') {
-                                    continue;
-                                }
-                                char *sub_path = malloc(strlen(file_path) + strlen(subentry->d_name) + 2);
-                                if (!sub_path) {
-                                    perror("malloc failed");
-                                    continue;
-                                }
-                                sprintf(sub_path, "%s/%s", file_path, subentry->d_name);
-
-                                struct stat sub_st;
-                                if (stat(sub_path, &sub_st) == 0 && S_ISREG(sub_st.st_mode)) {
-                                    list_items[list_count++] = strdup(sub_path);
-                                }
-                                free(sub_path);
-                            }
-                            closedir(subdir);
-                        }
-                    } else {
-                        // Si c'est un fichier, ajouter le chemin d'accès au fichier
-                        list_items[list_count++] = strdup(file_path);
-                    }
-                }
-                free(file_path);
-
-                // Extension dynamique de la capacité du réseau
-                if (list_count >= list_capacity) {
-                    list_capacity *= 2;
-                    char **temp = realloc(list_items, list_capacity * sizeof(char *));
-                    if (!temp) {
-                        perror("realloc failed");
-                        // Libération de la mémoire allouée
-                        for (int j = 0; j < list_count; j++) {
-                            free(list_items[j]);
-                        }
-                        free(list_items);
-                        free(command_line);
-                        return 1;
-                    }
-                    list_items = temp;
-                }
+                list_items[list_count++] = file_path;
             }
             closedir(dir);
         } else {
-            // Ajouter directement à la liste
+            // Ajoute directement à la liste
             list_items[list_count++] = strdup(list_item);
-            if (!list_items[list_count - 1]) {
-                perror("strdup failed");
-                continue;
-            }
-
-            // Extension dynamique de la capacité du réseau
-            if (list_count >= list_capacity) {
-                list_capacity *= 2;
-                char **temp = realloc(list_items, list_capacity * sizeof(char *));
-                if (!temp) {
-                    perror("realloc failed");
-                    for (int j = 0; j < list_count; j++) {
-                        free(list_items[j]);
-                    }
-                    free(list_items);
-                    free(command_line);
-                    return 1;
-                }
-                list_items = temp;
-            }
         }
     }
 
-    // Exécution de la section de commande
+    // Parcourir les éléments de la liste et exécuter les commandes
     for (int i = 0; i < list_count; i++) {
         char *list_item = list_items[i];
-        struct stat st;
 
-        if (stat(list_item, &st) == 0) {
-            if (S_ISREG(st.st_mode)) {
-                // Pour les fichiers, exécutez la commande
-                char *resolved_command = replace_variable(command_line, variable, list_item);
-                
-                if (resolved_command) {
-                    // Faire une copie de la commande résolue pour que strtok puisse la traiter.
-                    char *resolved_command_copy = strdup(resolved_command);
-                    if (!resolved_command_copy) {
-                        perror("strdup failed");
-                        free(resolved_command);
-                        continue;
-                    }
-
-                    // Utilisation de la commande strtok split
-                    char *token = strtok(resolved_command_copy, ";");
-                    while (token != NULL) {
-                        // Découpage des caractères vides avant et après
-                        while (*token == ' ') token++; 
-                        char *end = token + strlen(token) - 1;
-                        while (end > token && (*end == ' ' || *end == '\n')) {
-                            *end = '\0';
-                            end--;
-                        }
-
-                        if (strlen(token) == 0) {
-                            token = strtok(NULL, ";");
-                            continue;
-                        }
-
-                        // commande d'analyse
-                        char **cmd_args = analyse_input(token);
-                        if (cmd_args && cmd_args[0]) {
-                            if (is_internal_command(cmd_args[0])) {
-                                handle_internal_command(cmd_args[0], cmd_args);
-                            } else {
-                                command_t *cmd = parse_command(cmd_args);
-                                if (cmd && cmd->args && cmd->args[0]) {
-                                    execute_command(cmd, &last_exit_status, &signal_interrupted);
-                                }
-                                free_command(cmd);
-                            }
-                            free(cmd_args);
-                        }
-                        token = strtok(NULL, ";");
-                    }
-                    free(resolved_command_copy);
-                    free(resolved_command);
-                }
-            } else if (S_ISDIR(st.st_mode)) {
-                // Pour un répertoire, append
-                char *append_cmd = malloc(strlen("./append R ") + strlen(list_item) + 1);
-                if (append_cmd) {
-                    sprintf(append_cmd, "./append R %s", list_item);
-                    
-                    // Analyse et exécute la commande append
-                    char **cmd_args = analyse_input(append_cmd);
-                    if (cmd_args && cmd_args[0]) {
-                        if (is_internal_command(cmd_args[0])) {
-                            handle_internal_command(cmd_args[0], cmd_args);
-                        } else {
-                            command_t *cmd = parse_command(cmd_args);
-                            if (cmd && cmd->args && cmd->args[0]) {
-                                execute_command(cmd, &last_exit_status, &signal_interrupted);
-                            }
-                            free_command(cmd);
-                        }
-                        free(cmd_args);
-                    }
-                    free(append_cmd);
-                } else {
-                    perror("malloc failed");
-                }
-            }
+        // 设置环境变量
+        if (setenv(variable, list_item, 1) != 0) {
+            perror("setenv failed");
+            free(command_line);
+            return 1;
         }
+
+        // 替换整个命令块中的变量
+        char *resolved_command_line = replace_variable(command_line, variable, list_item);
+        if (!resolved_command_line) {
+            perror("replace_variable failed");
+            continue;
+        }
+
+        //printf("解析后的命令块: %s\n", resolved_command_line);
+
+        // 解析命令块，支持嵌套处理
+        char **cmd_args = analyse_input(resolved_command_line);
+        /*
+        printf("cmd_args: ");
+        for (int k = 0; cmd_args[k] != NULL; k++) {
+            printf("%s ", cmd_args[k]);
+        }
+        printf("\n");
+        */
+
+        if (cmd_args && cmd_args[0]) {
+            for (int j = 0; cmd_args[j] != NULL; j++) {
+                //printf("cmd_args[%d]: %s\n", j, cmd_args[j]);
+                if (strcmp(cmd_args[j], "for") == 0) {
+                    // 检测嵌套 for 循环，并递归调用
+                    handle_for_loop(&cmd_args[j]);
+
+                    // 跳过嵌套块
+                    /*
+                    int nested_level = 1;
+                    while (cmd_args[j] != NULL && nested_level > 0) {
+                        if (strcmp(cmd_args[j], "{") == 0) nested_level++;
+                        else if (strcmp(cmd_args[j], "}") == 0) nested_level--;
+                        if (nested_level > 0) j++;
+                    }*/
+                } //else {
+                    // 执行非 for 的命令
+                    //char **sub_args = analyse_input(cmd_args[j]);
+                    //command_t *sub_cmd = parse_command(cmd_args);
+                    
+                    //free(cmd_args); 
+                    // 释放命令结构
+                    //free_command(sub_cmd);
+                    //free(sub_args);
+                //}
+
+            }
+            if (cmd_args && cmd_args[0]) {
+                // 检查是否为内部命令
+                if (is_internal_command(cmd_args[0])) {
+                    // 执行内部命令
+                    handle_internal_command(cmd_args[0], cmd_args);
+                } else {
+                    // 执行外部命令
+                    command_t *sub_cmd = parse_command(cmd_args);
+                    execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
+                }
+                        
+            }
+            free(cmd_args);
+        }
+        free(resolved_command_line);
     }
 
+    // Libérer la mémoire
     for (int i = 0; i < list_count; i++) {
         free(list_items[i]);
     }
     free(list_items);
     free(command_line);
+
     return 0;
 }
