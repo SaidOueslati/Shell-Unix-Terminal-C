@@ -273,7 +273,7 @@ int handle_for_loop(char *args[]) {
         return 1;
     }
 
-    // Collecter les commandes à exécuter（拼接成整体命令块）
+    // Collecter les commandes à exécuter
     size_t cmd_len = 0;
     for (int i = cmd_start; i < cmd_end; i++) {
         cmd_len += strlen(args[i]) + 1;
@@ -333,70 +333,37 @@ int handle_for_loop(char *args[]) {
     for (int i = 0; i < list_count; i++) {
         char *list_item = list_items[i];
 
-        // 设置环境变量
+        // Définir les variables d'environnement
         if (setenv(variable, list_item, 1) != 0) {
             perror("setenv failed");
             free(command_line);
             return 1;
         }
 
-        // 替换整个命令块中的变量
+        // Remplacer les variables dans le bloc de commande
         char *resolved_command_line = replace_variable(command_line, variable, list_item);
         if (!resolved_command_line) {
             perror("replace_variable failed");
             continue;
         }
 
-        //printf("解析后的命令块: %s\n", resolved_command_line);
-
-        // 解析命令块，支持嵌套处理
+        // Analyse des blocs de commande, prise en charge du traitement imbriqué
         char **cmd_args = analyse_input(resolved_command_line);
-        /*
-        printf("cmd_args: ");
-        for (int k = 0; cmd_args[k] != NULL; k++) {
-            printf("%s ", cmd_args[k]);
-        }
-        printf("\n");
-        */
+
 
         if (cmd_args && cmd_args[0]) {
             for (int j = 0; cmd_args[j] != NULL; j++) {
-                //printf("cmd_args[%d]: %s\n", j, cmd_args[j]);
                 if (strcmp(cmd_args[j], "for") == 0) {
-                    // 检测嵌套 for 循环，并递归调用
                     handle_for_loop(&cmd_args[j]);
-
-                    // 跳过嵌套块
-                    /*
-                    int nested_level = 1;
-                    while (cmd_args[j] != NULL && nested_level > 0) {
-                        if (strcmp(cmd_args[j], "{") == 0) nested_level++;
-                        else if (strcmp(cmd_args[j], "}") == 0) nested_level--;
-                        if (nested_level > 0) j++;
-                    }*/
-                } //else {
-                    // 执行非 for 的命令
-                    //char **sub_args = analyse_input(cmd_args[j]);
-                    //command_t *sub_cmd = parse_command(cmd_args);
-                    
-                    //free(cmd_args); 
-                    // 释放命令结构
-                    //free_command(sub_cmd);
-                    //free(sub_args);
-                //}
-
+                }
             }
             if (cmd_args && cmd_args[0]) {
-                // 检查是否为内部命令
                 if (is_internal_command(cmd_args[0])) {
-                    // 执行内部命令
                     handle_internal_command(cmd_args[0], cmd_args);
                 } else {
-                    // 执行外部命令
                     command_t *sub_cmd = parse_command(cmd_args);
                     execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
                 }
-                        
             }
             free(cmd_args);
         }
