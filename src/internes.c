@@ -587,7 +587,30 @@ int handle_for_loop(char *args[]) {
                         // Exécuter la sous-commande
                         if (sub_cmd_args[0] && strcmp(sub_cmd_args[0], "for") == 0) {
                             // Gestion des boucles imbriquées
-                            handle_for_loop(sub_cmd_args);
+                            int extended_len = sub_len + 1;  // 增加一个位置用于存放 `}`
+                            char **extended_args = malloc((extended_len + 1) * sizeof(char *));
+                            if (!extended_args) {
+                                perror("malloc failed");
+                                exit(EXIT_FAILURE);
+                            }
+
+                            // 复制原有的参数到新数组
+                            for (int k = 0; k < sub_len; k++) {
+                                extended_args[k] = strdup(sub_cmd_args[k]); // 深拷贝原参数
+                                if (!extended_args[k]) {
+                                    perror("strdup failed");
+                                    exit(EXIT_FAILURE);
+                                }
+                            }
+                            extended_args[sub_len] = "}";        // 添加 `}` 到最后
+                            extended_args[extended_len] = NULL; // 确保以 NULL 结尾
+                            //free(sub_cmd_args);
+
+                            // 运行 handle_for_loop
+                            handle_for_loop(extended_args);
+
+                            // 释放动态分配的内存
+                            free(extended_args);
                         } else {
                             for (int x = 0; sub_cmd_args[x]; x++) {
                                 char *old_arg = sub_cmd_args[x];
@@ -598,6 +621,9 @@ int handle_for_loop(char *args[]) {
                             if (is_internal_command(sub_cmd_args[0])) {
                                 handle_internal_command(sub_cmd_args[0], sub_cmd_args);
                             } else {
+                                if (sub_cmd_args[sub_len - 1] && strcmp(sub_cmd_args[sub_len - 1], "}") == 0) {
+                                    sub_cmd_args[sub_len - 1] = NULL;
+                                }
                                 command_t *sub_cmd = parse_command(sub_cmd_args);
                                 if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
                                     execute_command(sub_cmd, &last_exit_status, &signal_interrupted);

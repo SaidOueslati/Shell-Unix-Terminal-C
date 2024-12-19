@@ -1,6 +1,7 @@
 #include "analyse.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 char **analyse_input(char *input) {
     if (!input) return NULL;
