@@ -25,7 +25,6 @@ char *replace_variable(const char *command, const char *variable, const char *va
     size_t value_len = strlen(value);
     size_t command_len = strlen(command);
 
-    // 简单估计结果长度（可适当加大buffer）
     size_t max_result_len = command_len + value_len * 10;
     char *result = malloc(max_result_len + 1);
     if (!result) {
@@ -36,7 +35,6 @@ char *replace_variable(const char *command, const char *variable, const char *va
     size_t res_idx = 0;
     for (size_t i = 0; i < command_len;) {
         if (command[i] == '$') {
-            // 检查后面的字符是否匹配整个变量名
             if (strncmp(&command[i+1], variable, var_len) == 0 &&
                 (command[i+1+var_len] == '\0' 
                  || isspace((unsigned char)command[i+1+var_len]) 
@@ -44,14 +42,12 @@ char *replace_variable(const char *command, const char *variable, const char *va
                  || command[i+1+var_len] == ';' 
                  || command[i+1+var_len] == '}' 
                  || command[i+1+var_len] == '.'
-                 || command[i+1+var_len] == '='))  // 在这里加入对 '.' 的判断
+                 || command[i+1+var_len] == '=')) 
             {
-                // 完整匹配$variable
                 strcpy(&result[res_idx], value);
                 res_idx += value_len;
-                i += var_len + 1; // 跳过$和变量名
+                i += var_len + 1;
             } else {
-                // 未匹配到完整的变量名，原样拷贝
                 result[res_idx++] = command[i++];
             }
         } else {
@@ -62,9 +58,6 @@ char *replace_variable(const char *command, const char *variable, const char *va
     //printf("DEBUG: Result after replacement: \"%s\"\n", result);
     return result;
 }
-
-
-
 
 command_t *parse_command(char **tokens) {
     command_t *cmd = calloc(1, sizeof(command_t));

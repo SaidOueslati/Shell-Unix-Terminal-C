@@ -275,9 +275,6 @@ char *expand_variables(const char *input) {
 
 
 int handle_for_loop(char *args[]) {
-    
-    
-
     if (!args[1] || strcmp(args[2], "in") != 0) {
         const char *error_msg = "Syntax error: for VAR in LIST { COMMAND }\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
@@ -411,18 +408,16 @@ int handle_for_loop(char *args[]) {
         //printf("DEBUG: Replacing variable '%s' with '%s' in command: %s\n", variable, list_item, resolved_command_line);
 
         // Analyse des blocs de commande, prise en charge du traitement imbriqué
-        // 在handle_for_loop中解析完resolved_command_line后：
         char **tokens = analyse_input(resolved_command_line);
         if (tokens && tokens[0]) {
             int start = 0;
             for (int j = 0; ; j++) {
                 if (tokens[j] == NULL || strcmp(tokens[j], ";") == 0) {
                     if (j > start) {
-                        // 抽取子命令
+                        // sous-commande d'extraction
                         int sub_len = j - start;
                         char **sub_cmd_args = malloc((sub_len + 1) * sizeof(char *));
                         for (int k = 0; k < sub_len ; k++) {
-                            // 使用strdup为sub_cmd_args[k]分配独立内存
                             sub_cmd_args[k] = strdup(tokens[start + k]);
                         }
                         sub_cmd_args[sub_len] = NULL;
@@ -430,42 +425,36 @@ int handle_for_loop(char *args[]) {
                         
                         
 
-                        // 执行子命令
+                        // Exécuter la sous-commande
                         if (sub_cmd_args[0] && strcmp(sub_cmd_args[0], "for") == 0) {
-                            // 此时sub_cmd_args是一条完整的for命令
-                            int extended_len = sub_len + 1;  // 增加一个位置用于存放 `}`
+                            int extended_len = sub_len + 1;
                             char **extended_args = malloc((extended_len + 1) * sizeof(char *));
                             if (!extended_args) {
                                 perror("malloc failed");
                                 exit(EXIT_FAILURE);
                             }
 
-                            // 复制原有的参数到新数组
                             for (int k = 0; k < sub_len; k++) {
-                                extended_args[k] = strdup(sub_cmd_args[k]); // 深拷贝原参数
+                                extended_args[k] = strdup(sub_cmd_args[k]);
                                 if (!extended_args[k]) {
                                     perror("strdup failed");
                                     exit(EXIT_FAILURE);
                                 }
                             }
-                            extended_args[sub_len] = "}";        // 添加 `}` 到最后
-                            extended_args[extended_len] = NULL; // 确保以 NULL 结尾
+                            extended_args[sub_len] = "}";        
+                            extended_args[extended_len] = NULL; 
                             free(sub_cmd_args);
 
-                            // 运行 handle_for_loop
                             handle_for_loop(extended_args);
 
-                            // 释放动态分配的内存
                             free(extended_args);
                         } else {
-                            // 非for命令或内部命令，在执行前expand一次
                             for (int x = 0; sub_cmd_args[x]; x++) {
                                 char *old_arg = sub_cmd_args[x];
                                 sub_cmd_args[x] = expand_variables(old_arg);
                                 free(old_arg);
                             }
 
-                            // 执行命令
                             if (is_internal_command(sub_cmd_args[0])) {
                                 handle_internal_command(sub_cmd_args[0], sub_cmd_args);
                             } else {
@@ -485,23 +474,16 @@ int handle_for_loop(char *args[]) {
                             }
                             free(sub_cmd_args);
                         }
-
-                        // 释放子命令参数数组（如果需要）
-                        //free(sub_cmd_args);
                     }
-
                     if (tokens[j] == NULL) {
-                        break; // 所有tokens处理完成
+                        break; 
                     } else {
-                        // 跳过 ';'
                         start = j + 1;
                     }
                 }
             }
             free(tokens);
         }
-
-
         free(resolved_command_line);
     }
 
