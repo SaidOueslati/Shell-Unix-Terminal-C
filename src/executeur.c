@@ -16,16 +16,17 @@ extern int signal_interrupted;
 
 // replace_variable 
 char *replace_variable(const char *command, const char *variable, const char *value) {
+    //printf("DEBUG: Replacing variable \"%s\" in command \"%s\" with \"%s\"\n", variable, command, value);
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
     }
 
-    size_t var_len = strlen(variable);      // Nom de la variable
-    size_t value_len = strlen(value);       // Index de début de la liste
-    size_t command_len = strlen(command);   // Index de début des commandes
+    size_t var_len = strlen(variable);
+    size_t value_len = strlen(value);
+    size_t command_len = strlen(command);
 
-    // Calculer la longueur maximale de la chaîne résultante
-    size_t max_result_len = command_len + value_len * 10;  // Estimer la longueur maximale après remplacement
+    // 简单估计结果长度（可适当加大buffer）
+    size_t max_result_len = command_len + value_len * 10;
     char *result = malloc(max_result_len + 1);
     if (!result) {
         perror("malloc failed");
@@ -34,19 +35,35 @@ char *replace_variable(const char *command, const char *variable, const char *va
 
     size_t res_idx = 0;
     for (size_t i = 0; i < command_len;) {
-        if (command[i] == '$' && command[i + 1] == variable[0]) {
-            // Remplacer $VAR par la valeur
-            strcpy(&result[res_idx], value);
-            res_idx += value_len;
-            i += 2; // Sauter $VAR
+        if (command[i] == '$') {
+            // 检查后面的字符是否匹配整个变量名
+            if (strncmp(&command[i+1], variable, var_len) == 0 &&
+                (command[i+1+var_len] == '\0' 
+                 || isspace((unsigned char)command[i+1+var_len]) 
+                 || command[i+1+var_len] == '/' 
+                 || command[i+1+var_len] == ';' 
+                 || command[i+1+var_len] == '}' 
+                 || command[i+1+var_len] == '.'
+                 || command[i+1+var_len] == '='))  // 在这里加入对 '.' 的判断
+            {
+                // 完整匹配$variable
+                strcpy(&result[res_idx], value);
+                res_idx += value_len;
+                i += var_len + 1; // 跳过$和变量名
+            } else {
+                // 未匹配到完整的变量名，原样拷贝
+                result[res_idx++] = command[i++];
+            }
         } else {
             result[res_idx++] = command[i++];
         }
     }
     result[res_idx] = '\0';
-
+    //printf("DEBUG: Result after replacement: \"%s\"\n", result);
     return result;
 }
+
+
 
 
 command_t *parse_command(char **tokens) {

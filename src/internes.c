@@ -10,6 +10,8 @@
 #include <limits.h>
 #include "command.h"
 #include "executeur.h"
+#include <ctype.h>
+#include <stddef.h>
 
 extern int last_exit_status;
 extern int signal_interrupted;
@@ -226,7 +228,56 @@ int handle_internal_command(char *command, char *args[]) {
     return -1;
 }
 
+char *expand_variables(const char *input) {
+    //printf("DEBUG: Expanding variables in: \"%s\"\n", input);
+    char *result = strdup(input);
+    if (!result) {
+        perror("strdup failed");
+        exit(EXIT_FAILURE);
+    }
+
+    char *pos = result;
+    while ((pos = strchr(pos, '$')) != NULL) {
+        char varname[256];
+        int varlen = 0;
+        char *start = pos + 1;
+        while (isalnum((unsigned char)*start) || *start == '_') {
+            if (varlen < 255) {
+                varname[varlen++] = *start;
+            }
+            start++;
+        }
+        varname[varlen] = '\0';
+
+        if (varlen == 0) {
+            pos++;
+            continue;
+        }
+
+        char *env_value = getenv(varname);
+        if (!env_value) {
+            env_value = "";
+        }
+
+        ptrdiff_t offset = pos - result;
+        char *new_result = replace_variable(result, varname, env_value);
+        free(result);
+        result = new_result;
+        pos = result + offset + strlen(env_value);
+
+        //printf("DEBUG: Replaced variable \"$%s\" with \"%s\", result: \"%s\"\n", varname, env_value, result);
+    }
+
+    //printf("DEBUG: Final expanded result: \"%s\"\n", result);
+    return result;
+}
+
+
+
 int handle_for_loop(char *args[]) {
+    
+    
+
     if (!args[1] || strcmp(args[2], "in") != 0) {
         const char *error_msg = "Syntax error: for VAR in LIST { COMMAND }\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
@@ -236,6 +287,9 @@ int handle_for_loop(char *args[]) {
     char *variable = args[1];
     int list_start = 3;
     int cmd_start = 0;
+
+    int is_variable_replaced = 0;
+
 
     // Recherche de la position de '{', pour déterminer le début des commandes
     for (int i = list_start; args[i]; i++) {
@@ -261,6 +315,7 @@ int handle_for_loop(char *args[]) {
         } else if (strcmp(args[cmd_end], "}") == 0) {
             nesting_level--;
             if (nesting_level == 0) {
+                //cmd_end++;
                 break;
             }
         }
@@ -329,6 +384,8 @@ int handle_for_loop(char *args[]) {
         }
     }
 
+    
+
     // Parcourir les éléments de la liste et exécuter les commandes
     for (int i = 0; i < list_count; i++) {
         char *list_item = list_items[i];
@@ -340,33 +397,111 @@ int handle_for_loop(char *args[]) {
             return 1;
         }
 
+        //printf("DEBUG: Command line before replace_variable: %s\n", command_line);
         // Remplacer les variables dans le bloc de commande
         char *resolved_command_line = replace_variable(command_line, variable, list_item);
         if (!resolved_command_line) {
             perror("replace_variable failed");
             continue;
         }
+        
+        
+        //printf("DEBUG: Command line after replace_variable: %s\n", resolved_command_line);
+
+        //printf("DEBUG: Replacing variable '%s' with '%s' in command: %s\n", variable, list_item, resolved_command_line);
 
         // Analyse des blocs de commande, prise en charge du traitement imbriqué
-        char **cmd_args = analyse_input(resolved_command_line);
+        // 在handle_for_loop中解析完resolved_command_line后：
+        char **tokens = analyse_input(resolved_command_line);
+        if (tokens && tokens[0]) {
+            int start = 0;
+            for (int j = 0; ; j++) {
+                if (tokens[j] == NULL || strcmp(tokens[j], ";") == 0) {
+                    if (j > start) {
+                        // 抽取子命令
+                        int sub_len = j - start;
+                        char **sub_cmd_args = malloc((sub_len + 1) * sizeof(char *));
+                        for (int k = 0; k < sub_len ; k++) {
+                            // 使用strdup为sub_cmd_args[k]分配独立内存
+                            sub_cmd_args[k] = strdup(tokens[start + k]);
+                        }
+                        sub_cmd_args[sub_len] = NULL;
 
+                        
+                        
 
-        if (cmd_args && cmd_args[0]) {
-            for (int j = 0; cmd_args[j] != NULL; j++) {
-                if (strcmp(cmd_args[j], "for") == 0) {
-                    handle_for_loop(&cmd_args[j]);
+                        // 执行子命令
+                        if (sub_cmd_args[0] && strcmp(sub_cmd_args[0], "for") == 0) {
+                            // 此时sub_cmd_args是一条完整的for命令
+                            int extended_len = sub_len + 1;  // 增加一个位置用于存放 `}`
+                            char **extended_args = malloc((extended_len + 1) * sizeof(char *));
+                            if (!extended_args) {
+                                perror("malloc failed");
+                                exit(EXIT_FAILURE);
+                            }
+
+                            // 复制原有的参数到新数组
+                            for (int k = 0; k < sub_len; k++) {
+                                extended_args[k] = strdup(sub_cmd_args[k]); // 深拷贝原参数
+                                if (!extended_args[k]) {
+                                    perror("strdup failed");
+                                    exit(EXIT_FAILURE);
+                                }
+                            }
+                            extended_args[sub_len] = "}";        // 添加 `}` 到最后
+                            extended_args[extended_len] = NULL; // 确保以 NULL 结尾
+                            free(sub_cmd_args);
+
+                            // 运行 handle_for_loop
+                            handle_for_loop(extended_args);
+
+                            // 释放动态分配的内存
+                            free(extended_args);
+                        } else {
+                            // 非for命令或内部命令，在执行前expand一次
+                            for (int x = 0; sub_cmd_args[x]; x++) {
+                                char *old_arg = sub_cmd_args[x];
+                                sub_cmd_args[x] = expand_variables(old_arg);
+                                free(old_arg);
+                            }
+
+                            // 执行命令
+                            if (is_internal_command(sub_cmd_args[0])) {
+                                handle_internal_command(sub_cmd_args[0], sub_cmd_args);
+                            } else {
+                                // externe
+                                if (sub_cmd_args[sub_len - 1] && strcmp(sub_cmd_args[sub_len - 1], "}") == 0) {
+                                    sub_cmd_args[sub_len - 1] = NULL;
+                                }
+                                command_t *sub_cmd = parse_command(sub_cmd_args);
+                                if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
+                                    execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
+                                }
+                                free_command(sub_cmd);
+                            }
+
+                            for (int k = 0; sub_cmd_args[k]; k++) {
+                                free(sub_cmd_args[k]);
+                            }
+                            free(sub_cmd_args);
+                        }
+
+                        // 释放子命令参数数组（如果需要）
+                        //free(sub_cmd_args);
+                    }
+
+                    if (tokens[j] == NULL) {
+                        break; // 所有tokens处理完成
+                    } else {
+                        // 跳过 ';'
+                        start = j + 1;
+                    }
                 }
             }
-            if (cmd_args && cmd_args[0]) {
-                if (is_internal_command(cmd_args[0])) {
-                    handle_internal_command(cmd_args[0], cmd_args);
-                } else {
-                    command_t *sub_cmd = parse_command(cmd_args);
-                    execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
-                }
-            }
-            free(cmd_args);
+            free(tokens);
         }
+
+
         free(resolved_command_line);
     }
 
