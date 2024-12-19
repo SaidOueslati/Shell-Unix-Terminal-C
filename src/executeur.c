@@ -14,8 +14,9 @@
 extern int last_exit_status;
 extern int signal_interrupted;
 
-// replace_variable 函数定义
+// replace_variable 
 char *replace_variable(const char *command, const char *variable, const char *value) {
+    //printf("DEBUG: Replacing variable \"%s\" in command \"%s\" with \"%s\"\n", variable, command, value);
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
     }
@@ -27,42 +28,34 @@ char *replace_variable(const char *command, const char *variable, const char *va
     size_t max_result_len = command_len + value_len * 10;
     char *result = malloc(max_result_len + 1);
     if (!result) {
-        fprintf(stderr, "Error: malloc failed while replacing variable '%s' in command '%s'\n", variable, command);
+        perror("malloc failed");
         exit(EXIT_FAILURE);
     }
 
     size_t res_idx = 0;
-    size_t i = 0;
-
-    while (i < command_len) {
+    for (size_t i = 0; i < command_len;) {
         if (command[i] == '$') {
-            if (command[i + 1] == '{') {
-                size_t j = i + 2;
-                while (j < command_len && command[j] != '}') {
-                    j++;
-                }
-                if (j < command_len && (j - (i + 2)) == var_len && strncmp(&command[i + 2], variable, var_len) == 0) {
-                    strcpy(&result[res_idx], value);
-                    res_idx += value_len;
-                    i = j + 1;
-                    continue;
-                }
+            if (strncmp(&command[i+1], variable, var_len) == 0 &&
+                (command[i+1+var_len] == '\0' 
+                 || isspace((unsigned char)command[i+1+var_len]) 
+                 || command[i+1+var_len] == '/' 
+                 || command[i+1+var_len] == ';' 
+                 || command[i+1+var_len] == '}' 
+                 || command[i+1+var_len] == '.'
+                 || command[i+1+var_len] == '=')) 
+            {
+                strcpy(&result[res_idx], value);
+                res_idx += value_len;
+                i += var_len + 1;
             } else {
-                if (strncmp(&command[i + 1], variable, var_len) == 0 && 
-                    (i + 1 + var_len == command_len || !isalnum((unsigned char)command[i + 1 + var_len]))) {
-                    strcpy(&result[res_idx], value);
-                    res_idx += value_len;
-                    i += 1 + var_len;
-                    continue;
-                }
+                result[res_idx++] = command[i++];
             }
+        } else {
+            result[res_idx++] = command[i++];
         }
-
-        result[res_idx++] = command[i++];
     }
-
     result[res_idx] = '\0';
-
+    //printf("DEBUG: Result after replacement: \"%s\"\n", result);
     return result;
 }
 
