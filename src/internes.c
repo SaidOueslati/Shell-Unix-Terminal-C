@@ -291,6 +291,17 @@ int handle_for_loop(char *args[]) {
         return 1;
     }
 
+    char *path = args[list_start];
+    struct stat path_stat;
+    if (stat(path, &path_stat) != 0) {
+        fprintf(stderr, "command_for_run: %s: No such file or directory\n", path);
+        return 1;
+    }
+    if (!S_ISDIR(path_stat.st_mode)) {
+        fprintf(stderr, "command_for_run: %s: Not a directory\n", path);
+        return 1;
+    }
+
     // Recherche de la position de '}', pour déterminer la fin des commandes
     int cmd_end = cmd_start;
     int nesting_level = 1;
@@ -582,36 +593,43 @@ int handle_for_loop(char *args[]) {
 
 
 int handle_if_command(char *args[]) {
-    // 检查 if 语句的基本语法
-    if (args[1] == NULL || strcmp(args[1], "[") != 0) {
-        const char *error_msg = "Syntax error: expected [ condition ] { commands } else { commands }\n";
+    if (args[1] == NULL || (strcmp(args[1], "[") != 0 && strcmp(args[1], "test") != 0)) {
+        const char *error_msg = "Syntax error: expected [ condition ] or test condition { commands } else { commands }\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
-    // 查找 ']'
     int condition_end = 2;
-    while (args[condition_end] && strcmp(args[condition_end], "]") != 0) {
-        condition_end++;
-    }
-    if (args[condition_end] == NULL) {
-        const char *error_msg = "Syntax error: missing ']'\n";
-        write(STDERR_FILENO, error_msg, strlen(error_msg));
-        return 1;
+    if (strcmp(args[1], "[") == 0) {
+        while (args[condition_end] && strcmp(args[condition_end], "]") != 0) {
+            condition_end++;
+        }
+        if (args[condition_end] == NULL) {
+            const char *error_msg = "Syntax error: missing ']'\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
+            return 1;
+        }
+    } else {
+        while (args[condition_end] && strcmp(args[condition_end], "{") != 0) {
+            condition_end++;
+        }
+        if (args[condition_end] == NULL) {
+            const char *error_msg = "Syntax error: missing '{' after condition\n";
+            write(STDERR_FILENO, error_msg, strlen(error_msg));
+            return 1;
+        }
     }
 
-    // 查找 '{'（if 块的开始）
     int if_command_start = condition_end + 1;
     while (args[if_command_start] && strcmp(args[if_command_start], "{") != 0) {
         if_command_start++;
     }
     if (args[if_command_start] == NULL) {
-        const char *error_msg = "Syntax error: missing '{' after if condition\n";
+        const char *error_msg = "Syntax error: missing '{' after condition\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
-    // 查找 '}'（if 块的结束）
     int if_command_end = if_command_start + 1;
     int nesting_level = 1;
     while (args[if_command_end]) {
@@ -631,10 +649,9 @@ int handle_if_command(char *args[]) {
         return 1;
     }
 
-    // 查找 'else'
     int else_command_start = if_command_end + 1;
+    int else_command_end = -1;
     if (args[else_command_start] && strcmp(args[else_command_start], "else") == 0) {
-        // 查找 else 块的 '{'
         else_command_start++;
         while (args[else_command_start] && strcmp(args[else_command_start], "{") != 0) {
             else_command_start++;
@@ -645,8 +662,7 @@ int handle_if_command(char *args[]) {
             return 1;
         }
 
-        // 查找 '}'（else 块的结束）
-        int else_command_end = else_command_start + 1;
+        else_command_end = else_command_start + 1;
         nesting_level = 1;
         while (args[else_command_end]) {
             if (strcmp(args[else_command_end], "{") == 0) {
@@ -664,47 +680,31 @@ int handle_if_command(char *args[]) {
             write(STDERR_FILENO, error_msg, strlen(error_msg));
             return 1;
         }
+    }
 
-        // 构造条件表达式
-        char condition[256] = {0};
-        for (int i = 2; i < condition_end; i++) {
-            strcat(condition, args[i]);
-            strcat(condition, " ");
-        }
+    char condition[256] = {0};
+    for (int i = 2; i < condition_end; i++) {
+        strcat(condition, args[i]);
+        strcat(condition, " ");
+    }
 
-        // 使用系统的 `test` 命令来验证条件
-        char test_command[512] = "/usr/bin/test ";
-        strcat(test_command, condition);
-        int status = system(test_command);
+    char test_command[512] = "/usr/bin/test ";
+    strcat(test_command, condition);
+    int status = system(test_command);
+    if (WIFEXITED(status)) {
+        last_exit_status = WEXITSTATUS(status);
+    }
 
-        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            // 执行 if 块
-            execute_command_block(args, if_command_start + 1, if_command_end);
-        } else {
-            // 执行 else 块
-            execute_command_block(args, else_command_start + 1, else_command_end);
-        }
-    } else {
-        // 如果没有 else 块，仅处理 if 块
-        char condition[256] = {0};
-        for (int i = 2; i < condition_end; i++) {
-            strcat(condition, args[i]);
-            strcat(condition, " ");
-        }
-
-        char test_command[512] = "/usr/bin/test ";
-        strcat(test_command, condition);
-        int status = system(test_command);
-
-        if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
-            execute_command_block(args, if_command_start + 1, if_command_end);
-        }
+    if (last_exit_status == 0) {
+        execute_command_block(args, if_command_start + 1, if_command_end);
+    } else if (else_command_end != -1) {
+        execute_command_block(args, else_command_start + 1, else_command_end);
     }
 
     return 0;
 }
 
-// 辅助函数：执行命令块
+
 void execute_command_block(char *args[], int start, int end) {
     size_t cmd_len = 0;
     for (int i = start; i < end; i++) {
@@ -739,4 +739,8 @@ void execute_command_block(char *args[], int start, int end) {
         free(tokens);
     }
     free(command_line);
+}
+
+int is_option(const char *arg) {
+    return arg[0] == '-' && strlen(arg) > 1; 
 }
