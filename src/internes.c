@@ -205,6 +205,8 @@ int handle_for_loop(char *args[]) {
     int list_start = 3;
     int cmd_start = 0;
 
+    int max_status = 0;
+
     char **list_items = malloc(100 * sizeof(char *));
     if (!list_items) {
         perror("malloc failed");
@@ -494,6 +496,7 @@ int handle_for_loop(char *args[]) {
 
         // Analyse des blocs de commande, prise en charge du traitement imbriqué
         char **tokens = analyse_input(resolved_command_line);
+        int current_status = 0;
         if (tokens && tokens[0]) {
             int start = 0;
             for (int j = 0; ; j++) {
@@ -518,29 +521,26 @@ int handle_for_loop(char *args[]) {
                         // Exécuter la sous-commande
                         if (sub_cmd_args[0] && strcmp(sub_cmd_args[0], "for") == 0) {
                             // Gestion des boucles imbriquées
-                            int extended_len = sub_len + 1;  // 增加一个位置用于存放 `}`
+                            int extended_len = sub_len + 1; 
                             char **extended_args = malloc((extended_len + 1) * sizeof(char *));
                             if (!extended_args) {
                                 perror("malloc failed");
                                 exit(EXIT_FAILURE);
                             }
 
-                            // 复制原有的参数到新数组
                             for (int k = 0; k < sub_len; k++) {
-                                extended_args[k] = strdup(sub_cmd_args[k]); // 深拷贝原参数
+                                extended_args[k] = strdup(sub_cmd_args[k]); 
                                 if (!extended_args[k]) {
                                     perror("strdup failed");
                                     exit(EXIT_FAILURE);
                                 }
                             }
-                            extended_args[sub_len] = "}";        // 添加 `}` 到最后
-                            extended_args[extended_len] = NULL; // 确保以 NULL 结尾
+                            extended_args[sub_len] = "}";  
+                            extended_args[extended_len] = NULL; 
                             //free(sub_cmd_args);
 
-                            // 运行 handle_for_loop
                             handle_for_loop(extended_args);
 
-                            // 释放动态分配的内存
                             free(extended_args);
                         } else {
                             for (int x = 0; sub_cmd_args[x]; x++) {
@@ -550,14 +550,15 @@ int handle_for_loop(char *args[]) {
                             }
 
                             if (is_internal_command(sub_cmd_args[0])) {
-                                handle_internal_command(sub_cmd_args[0], sub_cmd_args);
+                                //handle_internal_command(sub_cmd_args[0], sub_cmd_args);
+                                current_status = handle_internal_command(sub_cmd_args[0], sub_cmd_args);
                             } else {
                                 if (sub_cmd_args[sub_len - 1] && strcmp(sub_cmd_args[sub_len - 1], "}") == 0) {
                                     sub_cmd_args[sub_len - 1] = NULL;
                                 }
                                 command_t *sub_cmd = parse_command(sub_cmd_args);
                                 if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
-                                    execute_command(sub_cmd, &last_exit_status, &signal_interrupted);
+                                    execute_command(sub_cmd, &current_status, &signal_interrupted);
                                 }
                                 free_command(sub_cmd);
                             }
@@ -574,10 +575,15 @@ int handle_for_loop(char *args[]) {
                     } else {
                         start = j + 1;
                     }
+
                 }
             }
             free(tokens);
         }
+
+        if (current_status > max_status) {
+                max_status = current_status;
+            }
         free(resolved_command_line);
     }
 
@@ -588,7 +594,7 @@ int handle_for_loop(char *args[]) {
     }
     free(list_items);
 
-    return 0;
+    return max_status;
 }
 
 
