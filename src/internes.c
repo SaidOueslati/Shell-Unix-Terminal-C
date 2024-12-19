@@ -140,90 +140,10 @@ int handle_internal_command(char *command, char *args[]) {
         return handle_for_loop(args);
     }
 
-    // if
+    //if
     if (strcmp(command, "if") == 0) {
-        // On vérifie la condition (TEST)
-        char **test_args = &args[1]; // les arguments après "if"
-        if (test_args[0] == NULL) {
-            const char *error_msg = "if: missing condition\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-
-        int test_result = system(test_args[0]); // Exécuter la condition
-
-        if (test_result == 0) {
-            // Exécuter la commande entre { }
-            int i = 2; // Commencer après "if" et l'argument de test
-            while (args[i] != NULL && strcmp(args[i], "{") != 0) {
-                i++; // Chercher l'accolade ouvrante '{'
-            }
-            if (args[i] == NULL) {
-                const char *error_msg = "if: missing '{'\n";
-                write(STDERR_FILENO, error_msg, strlen(error_msg));
-                return 1;
-            }
-            i++; // Passer après '{'
-
-            while (args[i] != NULL) {
-                if (strcmp(args[i], "}") == 0) {
-                    break; // Fin du bloc
-                }
-                // Découper et exécuter chaque commande
-                char **cmd_args = analyse_input(args[i]);
-                if (cmd_args && cmd_args[0]) {
-                    if (is_internal_command(cmd_args[0])) {
-                        handle_internal_command(cmd_args[0], cmd_args);
-                    } else {
-                        command_t *cmd = parse_command(cmd_args);
-                        if (cmd && cmd->args && cmd->args[0]) {
-                            execute_command(cmd, &last_exit_status, &signal_interrupted);
-                        }
-                        free_command(cmd);
-                    }
-                    free(cmd_args);
-                }
-                i++;
-            }
-        } else {
-            // Gérer le cas "else" si la condition échoue
-            int i = 2;
-            while (args[i] != NULL && strcmp(args[i], "else") != 0) {
-                i++;
-            }
-            if (args[i] != NULL && strcmp(args[i], "else") == 0) {
-                i++; // Passer après "else"
-                if (args[i] == NULL || strcmp(args[i], "{") != 0) {
-                    const char *error_msg = "else: missing '{'\n";
-                    write(STDERR_FILENO, error_msg, strlen(error_msg));
-                    return 1;
-                }
-                i++; // Passer après '{'
-
-                while (args[i] != NULL) {
-                    if (strcmp(args[i], "}") == 0) {
-                        break; // Fin du bloc "else"
-                    }
-                    // Découper et exécuter chaque commande
-                    char **cmd_args = analyse_input(args[i]);
-                    if (cmd_args && cmd_args[0]) {
-                        if (is_internal_command(cmd_args[0])) {
-                            handle_internal_command(cmd_args[0], cmd_args);
-                        } else {
-                            command_t *cmd = parse_command(cmd_args);
-                            if (cmd && cmd->args && cmd->args[0]) {
-                                execute_command(cmd, &last_exit_status, &signal_interrupted);
-                            }
-                            free_command(cmd);
-                        }
-                        free(cmd_args);
-                    }
-                    i++;
-                }
-            }
-        }
+        return handle_if_command(args);
     }
-
 
     return -1;
 }
@@ -656,6 +576,108 @@ int handle_for_loop(char *args[]) {
         free(list_items[i]);
     }
     free(list_items);
+
+    return 0;
+}
+
+
+// 实现 'if' 命令处理函数
+int handle_if_command(char *args[]) {
+    // 检查 if 语句的基本语法
+    if (args[1] == NULL || strcmp(args[1], "[") != 0) {
+        const char *error_msg = "Syntax error: expected [ condition ] { commands }\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
+        return 1;
+    }
+
+    // 查找 ']'
+    int condition_end = 2;
+    while (args[condition_end] && strcmp(args[condition_end], "]") != 0) {
+        condition_end++;
+    }
+    if (args[condition_end] == NULL) {
+        const char *error_msg = "Syntax error: missing ']'\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
+        return 1;
+    }
+
+    // 查找 '{'（命令块的开始）
+    int command_start = condition_end + 1;
+    while (args[command_start] && strcmp(args[command_start], "{") != 0) {
+        command_start++;
+    }
+    if (args[command_start] == NULL) {
+        const char *error_msg = "Syntax error: missing '{'\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
+        return 1;
+    }
+
+    // 查找 '}'（命令块的结束）
+    int command_end = command_start + 1;
+    int nesting_level = 1;  // 处理嵌套的 '{' 和 '}'
+    while (args[command_end]) {
+        if (strcmp(args[command_end], "{") == 0) {
+            nesting_level++;
+        } else if (strcmp(args[command_end], "}") == 0) {
+            nesting_level--;
+            if (nesting_level == 0) {
+                break;
+            }
+        }
+        command_end++;
+    }
+    if (args[command_end] == NULL) {
+        const char *error_msg = "Syntax error: missing '}'\n";
+        write(STDERR_FILENO, error_msg, strlen(error_msg));
+        return 1;
+    }
+
+    // 构造条件表达式字符串
+    char condition[256] = {0};
+    for (int i = 2; i < condition_end; i++) {
+        strcat(condition, args[i]);
+        strcat(condition, " ");
+    }
+
+    // 使用系统的 `test` 命令来验证条件
+    char test_command[512] = "/usr/bin/test ";
+    strcat(test_command, condition);
+    int status = system(test_command);
+
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0) {
+        // 条件为真，执行命令块
+        size_t cmd_len = 0;
+        for (int i = command_start + 1; i < command_end; i++) {
+            cmd_len += strlen(args[i]) + 1;
+        }
+        char *command_line = malloc(cmd_len + 1);
+        if (!command_line) {
+            perror("malloc failed");
+            return 1;
+        }
+        command_line[0] = '\0';
+        for (int i = command_start + 1; i < command_end; i++) {
+            strcat(command_line, args[i]);
+            if (i < command_end - 1) {
+                strcat(command_line, " ");
+            }
+        }
+
+        char **tokens = analyse_input(command_line);
+        if (tokens && tokens[0]) {
+            if (is_internal_command(tokens[0])) {
+                handle_internal_command(tokens[0], tokens);
+            } else {
+                command_t *cmd = parse_command(tokens);
+                if (cmd && cmd->args && cmd->args[0]) {
+                    execute_command(cmd, &last_exit_status, &signal_interrupted);
+                }
+                free_command(cmd);
+            }
+            free(tokens);
+        }
+        free(command_line);
+    }
 
     return 0;
 }

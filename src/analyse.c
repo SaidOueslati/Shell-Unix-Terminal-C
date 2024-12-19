@@ -5,7 +5,7 @@
 
 char **analyse_input(char *input) {
     if (!input) return NULL;
-
+    
     char **args = malloc(100 * sizeof(char *));
     if (!args) {
         perror("malloc failed");
@@ -19,5 +19,6 @@ char **analyse_input(char *input) {
         args[i] = strtok(NULL, " ");
     }
     args[i] = NULL;
+    
     return args;
 }
