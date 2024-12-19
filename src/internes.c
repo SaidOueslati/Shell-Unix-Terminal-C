@@ -285,7 +285,56 @@ int handle_for_loop(char *args[]) {
     int list_start = 3;
     int cmd_start = 0;
 
-    int is_variable_replaced = 0;
+    char **list_items = malloc(100 * sizeof(char *));
+    int list_count = 0;
+
+    int include_hidden = 0; // -A
+    char file_type = '\0';  // -t
+
+    for (int i = list_start; args[i] && strcmp(args[i], "{") != 0; i++) {
+        if (args[i][0] == '-') {
+            // Handle options
+            if (strcmp(args[i], "-A") == 0) {
+                include_hidden = 1;
+            } else if (strcmp(args[i], "-t") == 0) {
+                if (args[i + 1] && strlen(args[i + 1]) == 1) {
+                    file_type = args[++i][0];
+                    if (file_type != 'f' && file_type != 'd' && file_type != 'l' && file_type != 'p') {
+                        write(STDERR_FILENO, "Syntax error: invalid type for -t\n", 35);
+                        // Free allocated list items before returning
+                        for (int j = 0; j < list_count; j++) {
+                            free(list_items[j]);
+                        }
+                        free(list_items);
+                        return 1;
+                    }
+                } else {
+                    write(STDERR_FILENO, "Syntax error: missing or invalid type for -t\n", 45);
+                    // Free allocated list items before returning
+                    for (int j = 0; j < list_count; j++) {
+                        free(list_items[j]);
+                    }
+                    free(list_items);
+                    return 1;
+                }
+            } else {
+                write(STDERR_FILENO, "Syntax error: unknown option\n", 30);
+                // Free allocated list items before returning
+                for (int j = 0; j < list_count; j++) {
+                    free(list_items[j]);
+                }
+                free(list_items);
+                return 1;
+            }
+        } else {
+            // Treat as a list item
+            //list_items[list_count++] = strdup(args[i]);
+            if (list_count >= 100) {
+                // Optionally, handle dynamic resizing
+                break;
+            }
+        }
+    }
 
 
     // Recherche de la position de '{', pour déterminer le début des commandes
@@ -346,8 +395,8 @@ int handle_for_loop(char *args[]) {
     }
 
     // Collecter les éléments de la liste
-    char **list_items = malloc(100 * sizeof(char *));
-    int list_count = 0;
+    //char **list_items = malloc(100 * sizeof(char *));
+    //int list_count = 0;
 
     for (int i = list_start; i < cmd_start - 1; i++) {
         char *list_item = args[i];
@@ -363,21 +412,44 @@ int handle_for_loop(char *args[]) {
 
             struct dirent *entry;
             while ((entry = readdir(dir)) != NULL) {
-                if (entry->d_name[0] == '.') {
-                    continue; // Ignorer les fichiers cachés
+                // 处理隐藏文件逻辑
+                if (!include_hidden && entry->d_name[0] == '.') {
+                    continue; // 忽略隐藏文件
+                } else if (include_hidden && (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)) {
+                    continue; // 忽略 "." 和 ".."
                 }
+
+                // 构造完整文件路径
                 char *file_path = malloc(strlen(list_item) + strlen(entry->d_name) + 2);
                 if (!file_path) {
                     perror("malloc failed");
                     continue;
                 }
                 sprintf(file_path, "%s/%s", list_item, entry->d_name);
+
+                // 文件类型过滤
+                if (file_type) {
+                    if (lstat(file_path, &path_stat) != 0) {
+                        perror("lstat failed");
+                        free(file_path);
+                        continue;
+                    }
+                    if ((file_type == 'f' && !S_ISREG(path_stat.st_mode)) ||
+                        (file_type == 'd' && !S_ISDIR(path_stat.st_mode)) ||
+                        (file_type == 'l' && !S_ISLNK(path_stat.st_mode)) ||
+                        (file_type == 'p' && !S_ISFIFO(path_stat.st_mode))) {
+                        free(file_path);
+                        continue;
+                    }
+                }
+
                 list_items[list_count++] = file_path;
             }
+
             closedir(dir);
         } else {
             // Ajoute directement à la liste
-            list_items[list_count++] = strdup(list_item);
+            //list_items[list_count++] = strdup(list_item);
         }
     }
 
