@@ -1,17 +1,24 @@
 #include "analyse.h"
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
 
 char **analyse_input(char *input) {
-    // allouer la mémoire au tableau de paramètres pour stocker les commandes et les paramètres divisés
-    char **args = calloc(100, sizeof(char*));
-    int i = 0;
-
-    // Utilisez strtok pour diviser la chaîne saisie par l'utilisateur une par une, en utilisant des espaces comme délimiteur.
-    args[i] = strtok(input, " ");
-    while (args[i] != NULL) { // Lorsque le résultat du fractionnement n'est pas vide
-        i++;
-        args[i] = strtok(NULL, " "); // Obtenir le paramètre suivant
+    if (!input) return NULL;
+    
+    char **args = malloc(100 * sizeof(char *));
+    if (!args) {
+        perror("malloc failed");
+        return NULL;
     }
-    return args; // Renvoie le tableau de paramètres divisé
+
+    int i = 0;
+    args[i] = strtok(input, " ");
+    while (args[i] != NULL && i < 99) {
+        i++;
+        args[i] = strtok(NULL, " ");
+    }
+    args[i] = NULL;
+    
+    return args;
 }
