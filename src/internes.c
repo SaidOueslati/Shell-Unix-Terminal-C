@@ -224,6 +224,7 @@ int handle_for_loop(char *args[]) {
     int include_hidden = 0; // -A
     char file_type = '\0';  // -t
     char ext[256] = "";     // -e EXT
+    int recursive = 0;      // -r
 
     // 3) Parcours des args pour détecter les options éventuelles (-A, -t, -e) OU jusqu'à '{'
     for (int i = list_start; args[i] && strcmp(args[i], "{") != 0; i++) {
@@ -231,6 +232,8 @@ int handle_for_loop(char *args[]) {
             // Gérer les options
             if (strcmp(args[i], "-A") == 0) {
                 include_hidden = 1;
+            } else if (strcmp(args[i], "-r") == 0) {
+                recursive = 1;
             } else if (strcmp(args[i], "-t") == 0) {
                 if (args[i + 1] && strlen(args[i + 1]) == 1) {
                     file_type = args[++i][0];
@@ -340,92 +343,102 @@ int handle_for_loop(char *args[]) {
         // Vérifier si c'est un répertoire
         struct stat path_stat;
         if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
-            // L'élément est un répertoire, parcourir son contenu
-            DIR *dir = opendir(list_item);
-            if (!dir) {
-                perror("opendir failed");
-                continue;
-            }
 
-            struct dirent *entry;
-            while ((entry = readdir(dir)) != NULL) {
-                // Gestion des fichiers cachés
-                if (!include_hidden && entry->d_name[0] == '.') {
-                    continue; // Ignorer les fichiers cachés
-                } else if (include_hidden && (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)) {
-                    continue; // Ignorer "." et ".."
-                }
-
-                // Construire le chemin complet du fichier
-                char *file_path = malloc(strlen(list_item) + strlen(entry->d_name) + 2);
-                if (!file_path) {
-                    perror("malloc failed");
+            if (recursive) {
+                // 如果没有指定文件类型或指定为目录类型，将当前目录加入列表
+                
+                // 递归处理目录
+                traverse_directory(list_item, file_type, include_hidden, ext, list_items, &list_count);
+            }else {
+                // L'élément est un répertoire, parcourir son contenu
+                DIR *dir = opendir(list_item);
+                if (!dir) {
+                    perror("opendir failed");
                     continue;
                 }
-                sprintf(file_path, "%s/%s", list_item, entry->d_name);
 
-                // Filtrage par type de fichier
-                if (file_type) {
-                    if (lstat(file_path, &path_stat) != 0) {
-                        perror("lstat failed");
-                        free(file_path);
-                        continue;
-                    }
-                    if ((file_type == 'f' && !S_ISREG(path_stat.st_mode)) ||
-                        (file_type == 'd' && !S_ISDIR(path_stat.st_mode)) ||
-                        (file_type == 'l' && !S_ISLNK(path_stat.st_mode)) ||
-                        (file_type == 'p' && !S_ISFIFO(path_stat.st_mode))) {
-                        free(file_path);
-                        continue;
-                    }
-                }
-
-                // Filtrage par extension si l'option -e est utilisée
-                if (strlen(ext) > 0) {
-                    char *dot = strrchr(entry->d_name, '.');
-                    if (!dot || strcmp(dot + 1, ext) != 0) {
-                        free(file_path);
-                        continue; // Ignorer les fichiers sans l'extension spécifiée
+                struct dirent *entry;
+                while ((entry = readdir(dir)) != NULL) {
+                    // Gestion des fichiers cachés
+                    if (!include_hidden && entry->d_name[0] == '.') {
+                        continue; // Ignorer les fichiers cachés
+                    } else if (include_hidden && (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0)) {
+                        continue; // Ignorer "." et ".."
                     }
 
-                    // Créer une copie du nom sans l'extension
-                    size_t name_len = dot - entry->d_name;
-                    char *name_without_ext = malloc(name_len + 1);
-                    if (!name_without_ext) {
+                    // Construire le chemin complet du fichier
+                    char *file_path = malloc(strlen(list_item) + strlen(entry->d_name) + 2);
+                    if (!file_path) {
                         perror("malloc failed");
-                        free(file_path);
                         continue;
                     }
-                    strncpy(name_without_ext, entry->d_name, name_len);
-                    name_without_ext[name_len] = '\0';
+                    sprintf(file_path, "%s/%s", list_item, entry->d_name);
 
-                    // Construire le chemin complet sans l'extension
-                    char *path_without_ext = malloc(strlen(list_item) + 1 + name_len + 1);
-                    if (!path_without_ext) {
-                        perror("malloc failed");
+                    // Filtrage par type de fichier
+                    if (file_type) {
+                        if (lstat(file_path, &path_stat) != 0) {
+                            perror("lstat failed");
+                            free(file_path);
+                            continue;
+                        }
+                        if ((file_type == 'f' && !S_ISREG(path_stat.st_mode)) ||
+                            (file_type == 'd' && !S_ISDIR(path_stat.st_mode)) ||
+                            (file_type == 'l' && !S_ISLNK(path_stat.st_mode)) ||
+                            (file_type == 'p' && !S_ISFIFO(path_stat.st_mode))) {
+                            free(file_path);
+                            continue;
+                        }
+                    }
+
+                    // Filtrage par extension si l'option -e est utilisée
+                    if (strlen(ext) > 0) {
+                        char *dot = strrchr(entry->d_name, '.');
+                        if (!dot || strcmp(dot + 1, ext) != 0) {
+                            free(file_path);
+                            continue; // Ignorer les fichiers sans l'extension spécifiée
+                        }
+
+                        // Créer une copie du nom sans l'extension
+                        size_t name_len = dot - entry->d_name;
+                        char *name_without_ext = malloc(name_len + 1);
+                        if (!name_without_ext) {
+                            perror("malloc failed");
+                            free(file_path);
+                            continue;
+                        }
+                        strncpy(name_without_ext, entry->d_name, name_len);
+                        name_without_ext[name_len] = '\0';
+
+                        // Construire le chemin complet sans l'extension
+                        char *path_without_ext = malloc(strlen(list_item) + 1 + name_len + 1);
+                        if (!path_without_ext) {
+                            perror("malloc failed");
+                            free(name_without_ext);
+                            free(file_path);
+                            continue;
+                        }
+                        sprintf(path_without_ext, "%s/%s", list_item, name_without_ext);
                         free(name_without_ext);
-                        free(file_path);
-                        continue;
+
+                        // Ajouter le chemin sans extension à la liste
+                        list_items[list_count++] = path_without_ext;
+                        free(file_path); // On n'a plus besoin du chemin complet avec extension
+                    } else {
+                        // Ajouter directement le chemin complet à la liste
+                        list_items[list_count++] = file_path;
                     }
-                    sprintf(path_without_ext, "%s/%s", list_item, name_without_ext);
-                    free(name_without_ext);
 
-                    // Ajouter le chemin sans extension à la liste
-                    list_items[list_count++] = path_without_ext;
-                    free(file_path); // On n'a plus besoin du chemin complet avec extension
-                } else {
-                    // Ajouter directement le chemin complet à la liste
-                    list_items[list_count++] = file_path;
+
+
+                    // Vérifier la limite de la liste
+                    if (list_count >= 100) {
+                        // Optionnel : gérer le redimensionnement dynamique si nécessaire
+                        break;
+                    }
                 }
 
-                // Vérifier la limite de la liste
-                if (list_count >= 100) {
-                    // Optionnel : gérer le redimensionnement dynamique si nécessaire
-                    break;
-                }
+                closedir(dir);
             }
-
-            closedir(dir);
         } else {
             // Traiter les éléments non-directory
             // Filtrage par extension si nécessaire
@@ -704,4 +717,67 @@ void execute_command_block(char *args[], int start, int end) {
 
 int is_option(const char *arg) {
     return arg[0] == '-' && strlen(arg) > 1; 
+}
+
+
+void traverse_directory(const char *path, const char file_type, int include_hidden, 
+                       const char *ext, char **list_items, int *list_count) {
+    DIR *dir = opendir(path);
+    if (!dir) {
+        perror("opendir failed");
+        return;
+    }
+
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != NULL && *list_count < 100) {
+        // 跳过 . 和 ..
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
+            continue;
+        }
+        
+        // 处理隐藏文件
+        if (!include_hidden && entry->d_name[0] == '.') {
+            continue;
+        }
+
+        // 构建完整路径
+        char full_path[PATH_MAX];
+        snprintf(full_path, PATH_MAX, "%s/%s", path, entry->d_name);
+
+        struct stat path_stat;
+        if (lstat(full_path, &path_stat) != 0) {
+            continue;
+        }
+
+        // 如果是目录，递归处理
+        if (S_ISDIR(path_stat.st_mode)) {
+            if (file_type == 'd' || !file_type) {
+                list_items[*list_count] = strdup(full_path);
+                (*list_count)++;
+            }
+            traverse_directory(full_path, file_type, include_hidden, ext, list_items, list_count);
+        } else if (file_type == '\0' || // 没有指定类型
+                  (file_type == 'f' && S_ISREG(path_stat.st_mode)) ||
+                  (file_type == 'l' && S_ISLNK(path_stat.st_mode)) ||
+                  (file_type == 'p' && S_ISFIFO(path_stat.st_mode))) {
+            
+            // 检查扩展名
+            if (strlen(ext) > 0) {
+                char *dot = strrchr(entry->d_name, '.');
+                if (!dot || strcmp(dot + 1, ext) != 0) {
+                    continue;
+                }
+                // 去掉扩展名
+                size_t name_len = dot - entry->d_name;
+                char *name_without_ext = malloc(strlen(path) + name_len + 2);
+                sprintf(name_without_ext, "%s/%.*s", path, (int)name_len, entry->d_name);
+                list_items[*list_count] = name_without_ext;
+            } else {
+                list_items[*list_count] = strdup(full_path);
+            }
+            (*list_count)++;
+        }
+    }
+
+    closedir(dir);
 }
