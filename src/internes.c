@@ -142,148 +142,6 @@ int handle_internal_command(char *command, char *args[]) {
         return handle_for_loop(args);
     }
 
-    // if
-    if (strcmp(command, "if") == 0) {
-        // Vérifier si une condition existe
-        if (args[1] == NULL) {
-            const char *error_msg = "Erreur de syntaxe : condition manquante dans l'instruction if\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-
-        // Trouver la position de fin de la commande conditionnelle, c'est-à-dire ']'
-        int condition_end = -1;
-        for (int i = 1; args[i] != NULL; i++) {
-            if (strcmp(args[i], "]") == 0) {
-                condition_end = i;
-                break;
-            }
-        }
-
-        if (condition_end == -1) {
-            const char *error_msg = "Erreur de syntaxe : ']' manquant\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-
-        // Extraire les arguments de la commande conditionnelle, par exemple [ 1 -eq 1 ]
-        int condition_arg_count = condition_end - 1; // Exclure 'if' et ']'
-        char **condition_args = malloc((condition_arg_count + 1) * sizeof(char *));
-        if (!condition_args) {
-            perror("Échec de l'allocation de mémoire avec malloc");
-            return 1;
-        }
-        for (int i = 1; i <= condition_end; i++) { // Inclure ']'
-            condition_args[i - 1] = args[i];
-        }
-        condition_args[condition_arg_count] = NULL;
-
-        // Sortie de débogage : afficher les arguments de la commande conditionnelle
-        //printf("Condition command:\n");
-        for (int i = 0; condition_args[i] != NULL; i++) {
-            //printf("  Arg[%d]: %s\n", i, condition_args[i]);
-        }
-
-        // Analyser la commande conditionnelle
-        command_t *test_cmd = parse_command(condition_args);
-        if (test_cmd == NULL) {
-            free(condition_args);
-            return 1; // Échec de l'analyse
-        }
-
-        // Exécuter la commande conditionnelle
-        int test_result = execute_command(test_cmd, &last_exit_status, &signal_interrupted);
-        free_command(test_cmd);
-        free(condition_args);
-
-        // Trouver la position de début de '{'
-        int cmd_start = condition_end + 1;
-        while (args[cmd_start] != NULL && strcmp(args[cmd_start], "{") != 0) {
-            cmd_start++;
-        }
-
-        if (args[cmd_start] == NULL) {
-            const char *error_msg = "Erreur de syntaxe : '{' manquant dans l'instruction if\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-        cmd_start++; // Passer '{'
-
-        // Si la condition est vraie, exécuter les commandes entre '{' et '}'
-        if (test_result == 0) {
-            while (args[cmd_start] != NULL && strcmp(args[cmd_start], "}") != 0) {
-                if (strcmp(args[cmd_start], ";") == 0) {
-                    cmd_start++;
-                    continue;
-                }
-
-                // Analyser et exécuter la commande
-                char **cmd_args = analyse_input(args[cmd_start]);
-                if (cmd_args && cmd_args[0]) {
-                    command_t *cmd = parse_command(cmd_args);
-                    if (cmd) {
-                        execute_command(cmd, &last_exit_status, &signal_interrupted);
-                        free_command(cmd);
-                    }
-
-                    // Libérer la mémoire allouée pour cmd_args
-                    for (int j = 0; cmd_args[j]; j++) {
-                        free(cmd_args[j]);
-                    }
-                    free(cmd_args);
-                }
-                cmd_start++;
-            }
-        } else {
-            // Si la condition est fausse, traiter l'instruction 'else'
-            int else_start = condition_end + 1;
-            // Trouver '}'
-            while (args[else_start] != NULL && strcmp(args[else_start], "}") != 0) {
-                else_start++;
-            }
-            if (args[else_start] != NULL) else_start++; // Passer '}'
-
-            // Vérifier s'il y a un 'else'
-            if (args[else_start] != NULL && strcmp(args[else_start], "else") == 0) {
-                else_start++; // Passer 'else'
-
-                if (args[else_start] == NULL || strcmp(args[else_start], "{") != 0) {
-                    const char *error_msg = "Erreur de syntaxe : '{' manquant après else\n";
-                    write(STDERR_FILENO, error_msg, strlen(error_msg));
-                    return 1;
-                }
-                else_start++; // Passer '{'
-
-                while (args[else_start] != NULL && strcmp(args[else_start], "}") != 0) {
-                    if (strcmp(args[else_start], ";") == 0) {
-                        else_start++;
-                        continue;
-                    }
-
-                    // Analyser et exécuter la commande
-                    char **cmd_args = analyse_input(args[else_start]);
-                    if (cmd_args && cmd_args[0]) {
-                        command_t *cmd = parse_command(cmd_args);
-                        if (cmd) {
-                            execute_command(cmd, &last_exit_status, &signal_interrupted);
-                            free_command(cmd);
-                        }
-
-                        // Libérer la mémoire allouée pour cmd_args
-                        for (int j = 0; cmd_args[j]; j++) {
-                            free(cmd_args[j]);
-                        }
-                        free(cmd_args);
-                    }
-                    else_start++;
-                }
-            }
-        }
-
-        return 0;
-    }
-
-
     //if
     if (strcmp(command, "if") == 0) {
         return handle_if_command(args);
@@ -339,18 +197,22 @@ char *expand_variables(const char *input) {
 
 
 int handle_for_loop(char *args[]) {
+    // 1) Vérification des arguments de base: "for <var> in <liste> { ... }"
     if (!args[1] || strcmp(args[2], "in") != 0) {
-        const char *error_msg = "Syntax error: for VAR in LIST { COMMAND }\n";
+        const char *error_msg = "Syntax error: for VAR in LIST { COMMANDS }\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
+    // Nom de la variable (ex: F)
     char *variable = args[1];
+
+    // 2) Début de la liste d'arguments (après for VAR in)
     int list_start = 3;
     int cmd_start = 0;
-
     int max_status = 0;
 
+    // On va stocker temporairement les items (fichiers / dossiers trouvés) ici
     char **list_items = malloc(100 * sizeof(char *));
     if (!list_items) {
         perror("malloc failed");
@@ -358,14 +220,15 @@ int handle_for_loop(char *args[]) {
     }
     int list_count = 0;
 
+    // Options potentiellement supportées : -A, -t, -e
     int include_hidden = 0; // -A
     char file_type = '\0';  // -t
-    char ext[256] = "";      // -e EXT
+    char ext[256] = "";     // -e EXT
 
-    // Parsage des options
+    // 3) Parcours des args pour détecter les options éventuelles (-A, -t, -e) OU jusqu'à '{'
     for (int i = list_start; args[i] && strcmp(args[i], "{") != 0; i++) {
         if (args[i][0] == '-') {
-            // Handle options
+            // Gérer les options
             if (strcmp(args[i], "-A") == 0) {
                 include_hidden = 1;
             } else if (strcmp(args[i], "-t") == 0) {
@@ -373,19 +236,11 @@ int handle_for_loop(char *args[]) {
                     file_type = args[++i][0];
                     if (file_type != 'f' && file_type != 'd' && file_type != 'l' && file_type != 'p') {
                         write(STDERR_FILENO, "Syntax error: invalid type for -t\n", 35);
-                        // Libération de la mémoire
-                        for (int j = 0; j < list_count; j++) {
-                            free(list_items[j]);
-                        }
                         free(list_items);
                         return 1;
                     }
                 } else {
-                    write(STDERR_FILENO, "Syntax error: missing or invalid type for -t\n", 45);
-                    // Libération de la mémoire
-                    for (int j = 0; j < list_count; j++) {
-                        free(list_items[j]);
-                    }
+                    write(STDERR_FILENO, "Syntax error: missing/invalid type for -t\n", 42);
                     free(list_items);
                     return 1;
                 }
@@ -393,45 +248,30 @@ int handle_for_loop(char *args[]) {
                 if (args[i + 1]) {
                     strncpy(ext, args[++i], sizeof(ext) - 1);
                     ext[sizeof(ext) - 1] = '\0';
-                }
-                else {
-                    write(STDERR_FILENO, "Syntax error: -e requires an argument\n", 40);
-                    // Libération de la mémoire
-                    for (int j = 0; j < list_count; j++) {
-                        free(list_items[j]);
-                    }
+                } else {
+                    write(STDERR_FILENO, "Syntax error: -e requires an argument\n", 37);
                     free(list_items);
                     return 1;
                 }
-            }
-            else {
-                write(STDERR_FILENO, "Syntax error: unknown option\n", 30);
-                // Libération de la mémoire
-                for (int j = 0; j < list_count; j++) {
-                    free(list_items[j]);
-                }
+            } else {
+                write(STDERR_FILENO, "Syntax error: unknown option\n", 29);
                 free(list_items);
                 return 1;
             }
-        } else {
-            // Traiter comme un élément de la liste
-            // Vous pouvez ajouter les éléments directement ici si nécessaire
-            // list_items[list_count++] = strdup(args[i]);
-            // Nous gérons cela plus tard
-        }
+        } 
+        // Sinon, c'est potentiellement un élément de liste (mais dans ton script, tu sembles
+        // souvent mettre directement "for VAR in dir-1 { ... }", donc on gère après)
     }
 
-    // Recherche de la position de '{', pour déterminer le début des commandes
+    // 4) Trouver la position de '{' => début du bloc de commandes
     for (int i = list_start; args[i]; i++) {
         if (strcmp(args[i], "{") == 0) {
-            cmd_start = i + 1;
+            cmd_start = i + 1;  // cmd_start pointe sur le premier token après '{'
             break;
         }
     }
-
-    // Vérifier si '{' est présent et si les commandes qui suivent sont valides
     if (cmd_start == 0 || !args[cmd_start]) {
-        const char *error_msg = "Syntax error: missing or incomplete '{'\n";
+        const char *error_msg = "Syntax error: missing '{' or incomplete for-block\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         free(list_items);
         return 1;
@@ -448,7 +288,7 @@ int handle_for_loop(char *args[]) {
         return 1;
     }
 
-    // Recherche de la position de '}', pour déterminer la fin des commandes
+    // 5) Trouver la position de '}' => fin du bloc de commandes
     int cmd_end = cmd_start;
     int nesting_level = 1;
     for (; args[cmd_end]; cmd_end++) {
@@ -461,8 +301,6 @@ int handle_for_loop(char *args[]) {
             }
         }
     }
-
-    // Vérifier si '}' est présent
     if (!args[cmd_end]) {
         const char *error_msg = "Syntax error: missing '}'\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
@@ -470,19 +308,17 @@ int handle_for_loop(char *args[]) {
         return 1;
     }
 
-    // Collecter les commandes à exécuter
+    // 6) Concaténer tous les tokens entre '{' et '}' dans une seule chaîne command_line
     size_t cmd_len = 0;
     for (int i = cmd_start; i < cmd_end; i++) {
         cmd_len += strlen(args[i]) + 1;
     }
-
     char *command_line = malloc(cmd_len + 1);
     if (!command_line) {
         perror("malloc failed");
         free(list_items);
         return 1;
     }
-
     command_line[0] = '\0';
     for (int i = cmd_start; i < cmd_end; i++) {
         strcat(command_line, args[i]);
@@ -491,10 +327,17 @@ int handle_for_loop(char *args[]) {
         }
     }
 
-    // Collecter les éléments de la liste
+    // 7) Récupération des arguments juste avant '{' => potentiels chemins / fichiers
+    //    Ex: for X in dir-1 ...
+    //    On se base sur "list_start" jusqu'à la position de '{' - 1
     for (int i = list_start; i < cmd_start - 1; i++) {
         char *list_item = args[i];
+        // Vérifier s'il n'est pas vide ou s'il ne s'agit pas d'une option déjà traitée
+        if (!list_item || list_item[0] == '-') {
+            continue;
+        }
 
+        // Vérifier si c'est un répertoire
         struct stat path_stat;
         if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
             // L'élément est un répertoire, parcourir son contenu
@@ -615,38 +458,36 @@ int handle_for_loop(char *args[]) {
         }
     }
 
-    // Parcourir les éléments de la liste et exécuter les commandes
+    // 8) Pour chaque élément collecté dans list_items, on exécute le bloc { ... } *indépendamment*
     for (int i = 0; i < list_count; i++) {
-        char *list_item = list_items[i];
+        char *current_item = list_items[i];
 
-        // Définir les variables d'environnement
-        if (setenv(variable, list_item, 1) != 0) {
+        // Définir la variable d'environnement (ex: VAR=dir-1/mouse/spray)
+        if (setenv(variable, current_item, 1) != 0) {
             perror("setenv failed");
-            free(command_line);
-            // Libération de la mémoire
-            for (int j = 0; j < list_count; j++) {
-                free(list_items[j]);
-            }
-            free(list_items);
-            return 1;
+            continue;
         }
 
-        // Remplacer les variables dans le bloc de commande
-        char *resolved_command_line = replace_variable(command_line, variable, list_item);
+        // Remplacer toutes les occurrences de $VAR dans le bloc command_line
+        // (ex: "./append-list R $F ; dd if=$F..." => "./append-list R dir-1/mouse/spray ; dd if=dir-1/mouse/spray ...")
+        char *resolved_command_line = replace_variable(command_line, variable, current_item);
         if (!resolved_command_line) {
             perror("replace_variable failed");
             continue;
         }
 
-        // Analyse des blocs de commande, prise en charge du traitement imbriqué
+        // Analyser la ligne résultante => on obtient un tableau de tokens
         char **tokens = analyse_input(resolved_command_line);
-        int current_status = 0;
         if (tokens && tokens[0]) {
             int start = 0;
+            int current_status = 0;
+
+            // Balayage pour découper en sous-commandes par ";"
             for (int j = 0; ; j++) {
-                if (tokens[j] == NULL || strcmp(tokens[j], ";") == 0) {
+                 if (tokens[j] == NULL  || (strcmp(tokens[j], ";") == 0 && nesting_level == 0)) {
+                    // On a trouvé la fin d'une sous-commande
                     if (j > start) {
-                        // Extraire la sous-commande
+                        // Construire sub_cmd_args
                         int sub_len = j - start;
                         char **sub_cmd_args = malloc((sub_len + 1) * sizeof(char *));
                         if (!sub_cmd_args) {
@@ -655,79 +496,48 @@ int handle_for_loop(char *args[]) {
                         }
                         for (int k = 0; k < sub_len; k++) {
                             sub_cmd_args[k] = strdup(tokens[start + k]);
-                            if (!sub_cmd_args[k]) {
-                                perror("strdup failed");
-                                exit(EXIT_FAILURE);
-                            }
                         }
                         sub_cmd_args[sub_len] = NULL;
 
                         // Exécuter la sous-commande
-                        if (sub_cmd_args[0] && strcmp(sub_cmd_args[0], "for") == 0) {
-                            // Gestion des boucles imbriquées
-                            int extended_len = sub_len + 1; 
-                            char **extended_args = malloc((extended_len + 1) * sizeof(char *));
-                            if (!extended_args) {
-                                perror("malloc failed");
-                                exit(EXIT_FAILURE);
-                            }
-
-                            for (int k = 0; k < sub_len; k++) {
-                                extended_args[k] = strdup(sub_cmd_args[k]); 
-                                if (!extended_args[k]) {
-                                    perror("strdup failed");
-                                    exit(EXIT_FAILURE);
-                                }
-                            }
-                            extended_args[sub_len] = "}";  
-                            extended_args[extended_len] = NULL; 
-                            //free(sub_cmd_args);
-
-                            handle_for_loop(extended_args);
-
-                            free(extended_args);
-                        } else {
-                            for (int x = 0; sub_cmd_args[x]; x++) {
-                                char *old_arg = sub_cmd_args[x];
-                                sub_cmd_args[x] = expand_variables(old_arg);
-                                free(old_arg);
-                            }
-
-                            if (is_internal_command(sub_cmd_args[0])) {
-                                //handle_internal_command(sub_cmd_args[0], sub_cmd_args);
-                                current_status = handle_internal_command(sub_cmd_args[0], sub_cmd_args);
-                            } else {
-                                if (sub_cmd_args[sub_len - 1] && strcmp(sub_cmd_args[sub_len - 1], "}") == 0) {
-                                    sub_cmd_args[sub_len - 1] = NULL;
-                                }
-                                command_t *sub_cmd = parse_command(sub_cmd_args);
-                                if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
-                                    execute_command(sub_cmd, &current_status, &signal_interrupted);
-                                }
+                        if (sub_cmd_args[0]) {
+                            command_t *sub_cmd = parse_command(sub_cmd_args);
+                            if (sub_cmd && sub_cmd->args && sub_cmd->args[0]) {
+                                execute_command(sub_cmd, &current_status, &signal_interrupted);
                                 free_command(sub_cmd);
                             }
                         }
 
-                        // Libération de la mémoire
-                        for (int k = 0; sub_cmd_args[k]; k++) {
+
+                        // Libérer sub_cmd_args
+                        for (int k = 0; k < sub_len; k++) {
                             free(sub_cmd_args[k]);
                         }
                         free(sub_cmd_args);
                     }
+
                     if (tokens[j] == NULL) {
-                        break; 
+                        // On a atteint la fin de tokens
+                        // => On sort de la boucle
+                        break;
                     } else {
+                        // Sinon, sauter le ";"
                         start = j + 1;
                     }
-
+                } else if (strcmp(tokens[j], "{") == 0) {
+                    nesting_level++;  // Incrémentation de nesting_level quand on rencontre '{'
+                } else if (strcmp(tokens[j], "}") == 0) {
+                    nesting_level--;  // Décrémentation de nesting_level quand on rencontre '}'
                 }
             }
+            // Mettre à jour max_status si besoin
+            if (current_status > max_status) {
+                max_status = current_status;
+            }
+
             free(tokens);
         }
 
-        if (current_status > max_status) {
-                max_status = current_status;
-            }
         free(resolved_command_line);
     }
 
@@ -740,6 +550,7 @@ int handle_for_loop(char *args[]) {
 
     return max_status;
 }
+
 
 
 int handle_if_command(char *args[]) {

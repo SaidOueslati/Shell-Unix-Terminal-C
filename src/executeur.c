@@ -59,19 +59,95 @@ char *replace_variable(const char *command, const char *variable, const char *va
 }
 
 command_t *parse_command(char **tokens) {
-    command_t *cmd = calloc(1, sizeof(command_t));
-    cmd->args = calloc(100, sizeof(char*));
-
+    command_t *first_cmd = NULL;
+    command_t *current_cmd = NULL;
+    char **current_args = NULL;
     int arg_index = 0;
+    int i;
+
+    first_cmd = calloc(1, sizeof(command_t));
+    if (!first_cmd) {
+        perror("calloc failed");
+        return NULL;
+    }
+    current_cmd = first_cmd;
+
+    current_args = calloc(100, sizeof(char*));
+    if (!current_args) {
+        perror("calloc failed");
+        free(first_cmd);
+        return NULL;
+    }
+    current_cmd->args = current_args;
+
     for (int i = 0; tokens[i]; i++) {
+        if (strcmp(tokens[i], "|") == 0) {
+            // 结束当前命令的参数列表
+            if (!first_cmd) {
+                // 如果这是第一个命令，创建它
+                first_cmd = calloc(1, sizeof(command_t));
+                if (!first_cmd) {
+                    perror("calloc failed");
+                    return NULL;
+                }
+                current_cmd = first_cmd;
+                current_cmd->args = current_args;
+            } else {
+                // 当前命令的参数已经收集完毕
+                current_args[arg_index] = NULL;
+                
+                // 创建新的命令结构
+                current_cmd->pipe_to = calloc(1, sizeof(command_t));
+                if (!current_cmd->pipe_to) {
+                    perror("calloc failed");
+                    free_command(first_cmd);
+                    return NULL;
+                }
+                current_cmd = current_cmd->pipe_to;
+            }
+            
+            // 为新命令准备参数数组
+            current_args = calloc(100, sizeof(char*));
+            if (!current_args) {
+                perror("calloc failed");
+                free_command(first_cmd);
+                return NULL;
+            }
+            current_cmd->args = current_args;
+            arg_index = 0;
+            continue;
+        }
+
+        // 如果这是第一个参数，创建第一个命令
+        if (!first_cmd) {
+            first_cmd = calloc(1, sizeof(command_t));
+            if (!first_cmd) {
+                perror("calloc failed");
+                return NULL;
+            }
+            current_cmd = first_cmd;
+            
+            current_args = calloc(100, sizeof(char*));
+            if (!current_args) {
+                perror("calloc failed");
+                free(first_cmd);
+                return NULL;
+            }
+            current_cmd->args = current_args;
+        }
+
         if (strcmp(tokens[i], "<") == 0) {
             if (!tokens[i+1]) {
                 const char *error_msg = "Syntax error: missing file after <\n";
                 write(STDERR_FILENO, error_msg, strlen(error_msg));
-                free_command(cmd);
+                //free_command(cmd);
                 return NULL;
             }
-            cmd->infile = strdup(tokens[++i]);
+            if (!first_cmd) {
+                first_cmd = calloc(1, sizeof(command_t));
+                current_cmd = first_cmd;
+            }
+            current_cmd->infile = strdup(tokens[++i]);
         } else if (strcmp(tokens[i], ">") == 0 || strcmp(tokens[i], "2>") == 0) {
             if (!tokens[i+1]) {
                 char buf[256];
@@ -79,15 +155,15 @@ command_t *parse_command(char **tokens) {
                 if (len > 0) {
                     write(STDERR_FILENO, buf, (size_t)len);
                 }
-                free_command(cmd);
+                free_command(first_cmd);
                 return NULL;
             }
             if (tokens[i][0] == '2') {
-                cmd->errfile = strdup(tokens[++i]);
-                cmd->err_mode = NO_TRUNC;
+                current_cmd->errfile = strdup(tokens[++i]);
+                current_cmd->err_mode = NO_TRUNC;
             } else {
-                cmd->outfile = strdup(tokens[++i]);
-                cmd->out_mode = NO_TRUNC;
+                current_cmd->outfile = strdup(tokens[++i]);
+                current_cmd->out_mode = NO_TRUNC;
             }
         } else if (strcmp(tokens[i], ">|") == 0 || strcmp(tokens[i], "2>|") == 0) {
             if (!tokens[i+1]) {
@@ -97,15 +173,15 @@ command_t *parse_command(char **tokens) {
                     write(STDERR_FILENO, buf, (size_t)len);
                 }
 
-                free_command(cmd);
+                free_command(first_cmd);
                 return NULL;
             }
             if (tokens[i][0] == '2') {
-                cmd->errfile = strdup(tokens[++i]);
-                cmd->err_mode = FORCE_TRUNC;
+                current_cmd->errfile = strdup(tokens[++i]);
+                current_cmd->err_mode = FORCE_TRUNC;
             } else {
-                cmd->outfile = strdup(tokens[++i]);
-                cmd->out_mode = FORCE_TRUNC;
+                current_cmd->outfile = strdup(tokens[++i]);
+                current_cmd->out_mode = FORCE_TRUNC;
             }
         } else if (strcmp(tokens[i], ">>") == 0 || strcmp(tokens[i], "2>>") == 0) {
             if (!tokens[i+1]) {
@@ -114,23 +190,28 @@ command_t *parse_command(char **tokens) {
                 if (len > 0) {
                     write(STDERR_FILENO, buf, (size_t)len);
                 }
-                free_command(cmd);
+                free_command(first_cmd);
                 return NULL;
             }
             if (tokens[i][0] == '2') {
-                cmd->errfile = strdup(tokens[++i]);
-                cmd->err_mode = APPEND;
+                current_cmd->errfile = strdup(tokens[++i]);
+                current_cmd->err_mode = APPEND;
             } else {
-                cmd->outfile = strdup(tokens[++i]);
-                cmd->out_mode = APPEND;
+                current_cmd->outfile = strdup(tokens[++i]);
+                current_cmd->out_mode = APPEND;
             }
         } else {
-            cmd->args[arg_index++] = strdup(tokens[i]);
+            current_cmd->args[arg_index++] = strdup(tokens[i]);
         }
     }
-    cmd->args[arg_index] = NULL;
+     if (!first_cmd) {
+        first_cmd = calloc(1, sizeof(command_t));
+        current_cmd = first_cmd;
+    }
+    current_cmd->args = current_args;
+    current_cmd->args[arg_index] = NULL;
 
-    return cmd;
+    return first_cmd;
 }
 
 
@@ -188,17 +269,20 @@ int setup_redirections(command_t *cmd) {
 }
 
 void free_command(command_t *cmd) {
-    if (!cmd) return;
-    if (cmd->args) {
-        for (int i = 0; cmd->args[i]; i++) {
-            free(cmd->args[i]);
+    while (cmd) {
+        command_t *next = cmd->pipe_to;
+        if (cmd->args) {
+            for (int i = 0; cmd->args[i]; i++) {
+                free(cmd->args[i]);
+            }
+            free(cmd->args);
         }
-        free(cmd->args);
+        free(cmd->infile);
+        free(cmd->outfile);
+        free(cmd->errfile);
+        free(cmd);
+        cmd = next;
     }
-    free(cmd->infile);
-    free(cmd->outfile);
-    free(cmd->errfile);
-    free(cmd);
 }
 
 
@@ -207,70 +291,203 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
         return 0;
     }
 
-    if (is_internal_command(cmd->args[0])) {
+    if(cmd->pipe_to) {
+        // 创建所有需要的管道
+        int pipes[100][2]; // 支持最多100个管道
+        int pipe_count = 0;
+        command_t *current = cmd;
+        
+        // 计算需要多少个管道并创建它们
+        while (current->pipe_to) {
+            if (pipe(pipes[pipe_count]) == -1) {
+                perror("pipe failed");
+                return 1;
+            }
+            pipe_count++;
+            current = current->pipe_to;
+        }
 
-        // Commandes internes
-        // Pour les commandes internes, la prise en charge de la redirection peut être déterminée sur demande
-        // Si la redirection est nécessaire :
-        int backup_stdin = dup(STDIN_FILENO);
-        int backup_stdout = dup(STDOUT_FILENO);
-        int backup_stderr = dup(STDERR_FILENO);
+        // 执行命令链
+        current = cmd;
+        int cmd_index = 0;
+        pid_t last_pid = 0;
 
-        if (setup_redirections(cmd) < 0) {
-            // Échec de la redirection
+        while (current) {
+            pid_t pid = fork();
+            if (pid == 0) {
+                // 子进程
+                
+                // 设置管道重定向
+                if (cmd_index > 0) {
+                    // 不是第一个命令，从上一个管道读取输入
+                    dup2(pipes[cmd_index-1][0], STDIN_FILENO);
+                } else if (current->infile) {
+                    // 第一个命令的输入重定向
+                    int fd = open(current->infile, O_RDONLY);
+                    if (fd < 0) {
+                        perror("open infile failed");
+                        exit(1);
+                    }
+                    dup2(fd, STDIN_FILENO);
+                    close(fd);
+                }
+
+                if (current->pipe_to) {
+                    // 不是最后一个命令，输出到管道
+                    dup2(pipes[cmd_index][1], STDOUT_FILENO);
+                } else if (current->outfile) {
+                    // 最后一个命令的输出重定向
+                    int flags = O_WRONLY | O_CREAT;
+                    if (current->out_mode == NO_TRUNC) 
+                        flags |= O_EXCL;
+                    else if (current->out_mode == FORCE_TRUNC)
+                        flags |= O_TRUNC;
+                    else if (current->out_mode == APPEND)
+                        flags |= O_APPEND;
+                    
+                    int fd = open(current->outfile, flags, 0666);
+                    if (fd < 0) {
+                        perror("open outfile failed");
+                        exit(1);
+                    }
+                    dup2(fd, STDOUT_FILENO);
+                    close(fd);
+                }
+
+                // 错误输出重定向
+                if (current->errfile) {
+                    int flags = O_WRONLY | O_CREAT;
+                    if (current->err_mode == NO_TRUNC)
+                        flags |= O_EXCL;
+                    else if (current->err_mode == FORCE_TRUNC)
+                        flags |= O_TRUNC;
+                    else if (current->err_mode == APPEND)
+                        flags |= O_APPEND;
+
+                    int fd = open(current->errfile, flags, 0666);
+                    if (fd < 0) {
+                        perror("open errfile failed");
+                        exit(1);
+                    }
+                    dup2(fd, STDERR_FILENO);
+                    close(fd);
+                }
+
+                // 子进程中关闭所有管道
+                for (int i = 0; i < pipe_count; i++) {
+                    close(pipes[i][0]);
+                    close(pipes[i][1]);
+                }
+
+                // 执行命令
+                if (is_internal_command(current->args[0])) {
+                    exit(handle_internal_command(current->args[0], current->args));
+                } else {
+                    execvp(current->args[0], current->args);
+                    perror("execvp failed");
+                    exit(EXIT_FAILURE);
+                }
+            } else if (pid < 0) {
+                perror("fork failed");
+                return 1;
+            }
+
+            // 父进程中关闭不需要的管道端
+            if (cmd_index > 0) {
+                close(pipes[cmd_index-1][0]);  // 关闭上一个管道的读端
+            }
+            if (current->pipe_to) {
+                close(pipes[cmd_index][1]);    // 关闭当前管道的写端
+            }
+
+            last_pid = pid;
+            current = current->pipe_to;
+            cmd_index++;
+        }
+
+        // 等待最后一个命令完成并获取其退出状态
+        int status;
+        waitpid(last_pid, &status, 0);
+
+        if (WIFEXITED(status)) {
+            *last_exit_status = WEXITSTATUS(status);
+        } else if (WIFSIGNALED(status)) {
+            *signal_interrupted = 1;
+            *last_exit_status = 255;
+        } else {
             *last_exit_status = 1;
-            // descripteur de récupération
+        }
+
+        // 等待其他子进程完成
+        while (wait(NULL) > 0);
+
+        return *last_exit_status;
+    } else {
+        if (is_internal_command(cmd->args[0])) {
+            // Commandes internes
+            // Pour les commandes internes, la prise en charge de la redirection peut être déterminée sur demande
+            // Si la redirection est nécessaire :
+            int backup_stdin = dup(STDIN_FILENO);
+            int backup_stdout = dup(STDOUT_FILENO);
+            int backup_stderr = dup(STDERR_FILENO);
+
+            if (setup_redirections(cmd) < 0) {
+                // Échec de la redirection
+                *last_exit_status = 1;
+                // descripteur de récupération
+                dup2(backup_stdin, STDIN_FILENO);
+                dup2(backup_stdout, STDOUT_FILENO);
+                dup2(backup_stderr, STDERR_FILENO);
+                close(backup_stdin);
+                close(backup_stdout);
+                close(backup_stderr);
+                return 1;
+            }
+
+            int status = handle_internal_command(cmd->args[0], cmd->args);
+
+            // Récupération des erreurs d'entrée/sortie standard
             dup2(backup_stdin, STDIN_FILENO);
             dup2(backup_stdout, STDOUT_FILENO);
             dup2(backup_stderr, STDERR_FILENO);
             close(backup_stdin);
             close(backup_stdout);
             close(backup_stderr);
-            return 1;
-        }
 
-        int status = handle_internal_command(cmd->args[0], cmd->args);
-
-        // Récupération des erreurs d'entrée/sortie standard
-        dup2(backup_stdin, STDIN_FILENO);
-        dup2(backup_stdout, STDOUT_FILENO);
-        dup2(backup_stderr, STDERR_FILENO);
-        close(backup_stdin);
-        close(backup_stdout);
-        close(backup_stderr);
-
-        *last_exit_status = status;
-        return status;
-    } else {
-        // commandes externes
-        pid_t pid = fork();
-        if (pid == 0) {
-            // sous-processus
-            if (setup_redirections(cmd) < 0) {
-                exit(1);
-            }
-            execvp(cmd->args[0], cmd->args);
-            perror("execvp failed");
-            exit(EXIT_FAILURE);
-        } else if (pid > 0) {
-            int status;
-            waitpid(pid, &status, 0);
-            if (WIFEXITED(status)) {
-                *last_exit_status = WEXITSTATUS(status);
-                return *last_exit_status;
-            } else if (WIFSIGNALED(status)) {
-                // interrompu par un signal
-                *signal_interrupted = 1;
-                *last_exit_status = 255;
-                return 255;
+            *last_exit_status = status;
+            return status;
+        } else {
+            // commandes externes
+            pid_t pid = fork();
+            if (pid == 0) {
+                // sous-processus
+                if (setup_redirections(cmd) < 0) {
+                    exit(1);
+                }
+                execvp(cmd->args[0], cmd->args);
+                perror("execvp failed");
+                exit(EXIT_FAILURE);
+            } else if (pid > 0) {
+                int status;
+                waitpid(pid, &status, 0);
+                if (WIFEXITED(status)) {
+                    *last_exit_status = WEXITSTATUS(status);
+                    return *last_exit_status;
+                } else if (WIFSIGNALED(status)) {
+                    // interrompu par un signal
+                    *signal_interrupted = 1;
+                    *last_exit_status = 255;
+                    return 255;
+                } else {
+                    *last_exit_status = 1;
+                    return 1;
+                }
             } else {
+                perror("fork failed");
                 *last_exit_status = 1;
                 return 1;
             }
-        } else {
-            perror("fork failed");
-            *last_exit_status = 1;
-            return 1;
-        }
+        } 
     }
+    
 }
