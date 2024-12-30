@@ -15,6 +15,7 @@ typedef struct command_s {
     char *errfile;      // Nom du fichier de redirection de la sortie d'erreur (2>, 2>|, 2>>)
     redir_mode out_mode;
     redir_mode err_mode;
+    struct command_s *pipe_to;
 } command_t;
 
 #endif
