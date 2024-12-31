@@ -64,6 +64,7 @@ command_t *parse_command(char **tokens) {
     char **current_args = NULL;
     int arg_index = 0;
     int i;
+    int nesting_level = 0;
 
     first_cmd = calloc(1, sizeof(command_t));
     if (!first_cmd) {
@@ -81,6 +82,17 @@ command_t *parse_command(char **tokens) {
     current_cmd->args = current_args;
 
     for (int i = 0; tokens[i]; i++) {
+        
+        //printf("Processing token: %s\n", tokens[i]);
+
+        if (strcmp(tokens[i], "{") == 0) {
+            nesting_level++;
+        } else if (strcmp(tokens[i], "}") == 0) {
+            nesting_level--;
+        } else if (strcmp(tokens[i], ";") == 0 && nesting_level == 0) {
+            current_cmd->args[arg_index] = NULL;
+            return first_cmd;
+        }
         if (strcmp(tokens[i], "|") == 0) {
             // Fin de la liste des paramètres de la commande en cours
             if (!first_cmd) {
@@ -141,6 +153,7 @@ command_t *parse_command(char **tokens) {
                 const char *error_msg = "Syntax error: missing file after <\n";
                 write(STDERR_FILENO, error_msg, strlen(error_msg));
                 //free_command(cmd);
+                free_command(first_cmd);
                 return NULL;
             }
             if (!first_cmd) {
@@ -276,10 +289,14 @@ void free_command(command_t *cmd) {
                 free(cmd->args[i]);
             }
             free(cmd->args);
+            cmd->args = NULL;
         }
         free(cmd->infile);
+        cmd->infile = NULL;
         free(cmd->outfile);
+        cmd->outfile = NULL;
         free(cmd->errfile);
+        cmd->errfile = NULL;
         free(cmd);
         cmd = next;
     }
@@ -411,6 +428,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
 
         if (WIFEXITED(status)) {
             *last_exit_status = WEXITSTATUS(status);
+            return 0;
         } else if (WIFSIGNALED(status)) {
             *signal_interrupted = 1;
             *last_exit_status = 255;
