@@ -345,9 +345,6 @@ int handle_for_loop(char *args[]) {
         if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
 
             if (recursive) {
-                // 如果没有指定文件类型或指定为目录类型，将当前目录加入列表
-                
-                // 递归处理目录
                 traverse_directory(list_item, file_type, include_hidden, ext, list_items, &list_count);
             }else {
                 // L'élément est un répertoire, parcourir son contenu
@@ -565,14 +562,14 @@ int handle_for_loop(char *args[]) {
 }
 
 int handle_if_command(char *args[]) {
-    // 删除对test/[的限制检查
+    // Supprimer la vérification restrictive des tests/[
     if (args[1] == NULL) {
         const char *error_msg = "Syntax error: missing condition after if\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
-    // 找到命令块的开始位置 {
+    // Trouver le début du bloc de commande {
     int cmd_block_start = 1;
     while (args[cmd_block_start] && strcmp(args[cmd_block_start], "{") != 0) {
         cmd_block_start++;
@@ -584,8 +581,8 @@ int handle_if_command(char *args[]) {
         return 1;
     }
 
-    // 执行条件命令
-    // 从args[1]到args[cmd_block_start-1]创建条件命令数组 
+    // Exécuter la commande conditionnelle
+    // Créer un tableau de commandes conditionnelles de args[1] à args[cmd_block_start-1] 
     int condition_len = cmd_block_start - 1;
     char **condition_args = malloc((condition_len + 1) * sizeof(char *));
     for (int i = 0; i < condition_len; i++) {
@@ -593,25 +590,25 @@ int handle_if_command(char *args[]) {
     }
     condition_args[condition_len] = NULL;
 
-    // 解析并执行条件命令
+    // Analyse et exécution des commandes conditionnelles
     command_t *cond_cmd = parse_command(condition_args);
     int condition_status = 0;
     execute_command(cond_cmd, &condition_status, &signal_interrupted);
     
-    // 释放条件命令相关资源
+    // Ressources relatives aux ordonnances de mise en liberté sous condition
     free_command(cond_cmd);
     for (int i = 0; i < condition_len; i++) {
         free(condition_args[i]);
     }
     free(condition_args);
 
-    // 找到if块的边界
+    // Trouver les limites du bloc if
     int if_block_end = find_matching_brace(args, cmd_block_start);
     if (if_block_end == -1) {
         return 1;
     }
 
-    // 检查是否有else块
+    // Vérification de l'existence d'un bloc else
     int else_block_start = -1; 
     int else_block_end = -1;
     if (args[if_block_end + 1] && strcmp(args[if_block_end + 1], "else") == 0) {
@@ -624,7 +621,7 @@ int handle_if_command(char *args[]) {
         }
     }
 
-    // 根据条件状态执行相应的代码块
+    // Exécuter le bloc de code approprié en fonction de l'état conditionnel.
     if (condition_status == 0) {
         return execute_command_block(args, cmd_block_start + 1, if_block_end);
     } else if (else_block_start != -1 && else_block_end != -1) {
@@ -636,7 +633,7 @@ int handle_if_command(char *args[]) {
 
 int execute_command_block(char *args[], int start, int end) {
     size_t cmd_len = 0;
-    int final_status = 0;  // 存储最终的退出状态
+    int final_status = 0;  // Enregistrement de l'état final de sortie
 
     for (int i = start; i < end; i++) {
         cmd_len += strlen(args[i]) + 1;
@@ -687,7 +684,7 @@ int execute_command_block(char *args[], int start, int end) {
     }
 
     free(command_line);
-    return final_status;  // 返回最后执行的命令的退出状态
+    return final_status;  // Renvoie l'état de sortie de la dernière commande exécutée
 }
 
 
@@ -706,17 +703,17 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
 
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL && *list_count < 100) {
-        // 跳过 . 和 ..
+        // Sauter . et .
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
         }
         
-        // 处理隐藏文件
+        // Traitement des fichiers cachés
         if (!include_hidden && entry->d_name[0] == '.') {
             continue;
         }
 
-        // 构建完整路径
+        // Construire un parcours complet
         char full_path[PATH_MAX];
         snprintf(full_path, PATH_MAX, "%s/%s", path, entry->d_name);
 
@@ -725,25 +722,25 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
             continue;
         }
 
-        // 如果是目录，递归处理
+        // Si c est un répertoire, traitement récursif
         if (S_ISDIR(path_stat.st_mode)) {
             if (file_type == 'd' || !file_type) {
                 list_items[*list_count] = strdup(full_path);
                 (*list_count)++;
             }
             traverse_directory(full_path, file_type, include_hidden, ext, list_items, list_count);
-        } else if (file_type == '\0' || // 没有指定类型
+        } else if (file_type == '\0' ||
                   (file_type == 'f' && S_ISREG(path_stat.st_mode)) ||
                   (file_type == 'l' && S_ISLNK(path_stat.st_mode)) ||
                   (file_type == 'p' && S_ISFIFO(path_stat.st_mode))) {
             
-            // 检查扩展名
+            // Vérifier l'extension
             if (strlen(ext) > 0) {
                 char *dot = strrchr(entry->d_name, '.');
                 if (!dot || strcmp(dot + 1, ext) != 0) {
                     continue;
                 }
-                // 去掉扩展名
+                // Retirer l'extension
                 size_t name_len = dot - entry->d_name;
                 char *name_without_ext = malloc(strlen(path) + name_len + 2);
                 sprintf(name_without_ext, "%s/%.*s", path, (int)name_len, entry->d_name);
@@ -759,7 +756,7 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
 }
 
 int find_matching_brace(char *args[], int start_pos) {
-    int nesting_level = 1;  // 从1开始，因为我们已经遇到了第一个左大括号
+    int nesting_level = 1;  // En commençant par 1, puisque nous avons déjà rencontré la première accolade gauche
     int current_pos = start_pos + 1;
     
     while (args[current_pos] != NULL) {
@@ -768,13 +765,13 @@ int find_matching_brace(char *args[], int start_pos) {
         } else if (strcmp(args[current_pos], "}") == 0) {
             nesting_level--;
             if (nesting_level == 0) {
-                // 找到匹配的右大括号
+                // Trouver les parenthèses droites correspondantes
                 return current_pos;
             }
         }
         current_pos++;
     }
     
-    // 如果没有找到匹配的右大括号，返回-1表示错误
+    // Si aucune parenthèse droite correspondante n'est trouvée, -1 est renvoyé en cas d'erreur
     return -1;
 }
