@@ -220,11 +220,11 @@ int handle_for_loop(char *args[]) {
     }
     int list_count = 0;
 
-    // Options potentiellement supportées : -A, -t, -e
     int include_hidden = 0; // -A
     char file_type = '\0';  // -t
     char ext[256] = "";     // -e EXT
     int recursive = 0;      // -r
+    int parallel_degree = 0;
 
     // 3) Parcours des args pour détecter les options éventuelles (-A, -t, -e) OU jusqu'à '{'
     for (int i = list_start; args[i] && strcmp(args[i], "{") != 0; i++) {
@@ -232,7 +232,21 @@ int handle_for_loop(char *args[]) {
             // Gérer les options
             if (strcmp(args[i], "-A") == 0) {
                 include_hidden = 1;
-            } else if (strcmp(args[i], "-r") == 0) {
+            } else if (strcmp(args[i], "-p") == 0) {
+                if (args[i + 1]) {
+                    parallel_degree = atoi(args[++i]);
+                    if (parallel_degree <= 0) {
+                        const char *error_msg = "Syntax error: invalid value for -p\n";
+                        write(STDERR_FILENO, error_msg, strlen(error_msg));
+                        return 1;
+                    }
+                } else {
+                    const char *error_msg = "Syntax error: -p requires a value\n";
+                    write(STDERR_FILENO, error_msg, strlen(error_msg));
+                    return 1;
+                }
+            }
+             else if (strcmp(args[i], "-r") == 0) {
                 recursive = 1;
             } else if (strcmp(args[i], "-t") == 0) {
                 if (args[i + 1] && strlen(args[i + 1]) == 1) {
@@ -345,9 +359,6 @@ int handle_for_loop(char *args[]) {
         if (stat(list_item, &path_stat) == 0 && S_ISDIR(path_stat.st_mode)) {
 
             if (recursive) {
-                // 如果没有指定文件类型或指定为目录类型，将当前目录加入列表
-                
-                // 递归处理目录
                 traverse_directory(list_item, file_type, include_hidden, ext, list_items, &list_count);
             }else {
                 // L'élément est un répertoire, parcourir son contenu
@@ -564,123 +575,80 @@ int handle_for_loop(char *args[]) {
     return max_status;
 }
 
-
-
 int handle_if_command(char *args[]) {
-    if (args[1] == NULL || (strcmp(args[1], "[") != 0 && strcmp(args[1], "test") != 0)) {
-        const char *error_msg = "Syntax error: expected [ condition ] or test condition { commands } else { commands }\n";
+    // Supprimer la vérification restrictive des tests/[
+    if (args[1] == NULL) {
+        const char *error_msg = "Syntax error: missing condition after if\n";
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
-    int condition_end = 2;
-    if (strcmp(args[1], "[") == 0) {
-        while (args[condition_end] && strcmp(args[condition_end], "]") != 0) {
-            condition_end++;
-        }
-        if (args[condition_end] == NULL) {
-            const char *error_msg = "Syntax error: missing ']'\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-    } else {
-        while (args[condition_end] && strcmp(args[condition_end], "{") != 0) {
-            condition_end++;
-        }
-        if (args[condition_end] == NULL) {
-            const char *error_msg = "Syntax error: missing '{' after condition\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
+    // Trouver le début du bloc de commande {
+    int cmd_block_start = 1;
+    while (args[cmd_block_start] && strcmp(args[cmd_block_start], "{") != 0) {
+        cmd_block_start++;
     }
-
-    int if_command_start = condition_end + 1;
-    while (args[if_command_start] && strcmp(args[if_command_start], "{") != 0) {
-        if_command_start++;
-    }
-    if (args[if_command_start] == NULL) {
-        const char *error_msg = "Syntax error: missing '{' after condition\n";
+    
+    if (args[cmd_block_start] == NULL) {
+        const char *error_msg = "Syntax error: missing { after condition\n"; 
         write(STDERR_FILENO, error_msg, strlen(error_msg));
         return 1;
     }
 
-    int if_command_end = if_command_start + 1;
-    int nesting_level = 1;
-    while (args[if_command_end]) {
-        if (strcmp(args[if_command_end], "{") == 0) {
-            nesting_level++;
-        } else if (strcmp(args[if_command_end], "}") == 0) {
-            nesting_level--;
-            if (nesting_level == 0) {
-                break;
-            }
-        }
-        if_command_end++;
+    // Exécuter la commande conditionnelle
+    // Créer un tableau de commandes conditionnelles de args[1] à args[cmd_block_start-1] 
+    int condition_len = cmd_block_start - 1;
+    char **condition_args = malloc((condition_len + 1) * sizeof(char *));
+    for (int i = 0; i < condition_len; i++) {
+        condition_args[i] = strdup(args[i + 1]);
     }
-    if (args[if_command_end] == NULL) {
-        const char *error_msg = "Syntax error: missing '}' for if block\n";
-        write(STDERR_FILENO, error_msg, strlen(error_msg));
+    condition_args[condition_len] = NULL;
+
+    // Analyse et exécution des commandes conditionnelles
+    command_t *cond_cmd = parse_command(condition_args);
+    int condition_status = 0;
+    execute_command(cond_cmd, &condition_status, &signal_interrupted);
+    
+    // Ressources relatives aux ordonnances de mise en liberté sous condition
+    free_command(cond_cmd);
+    for (int i = 0; i < condition_len; i++) {
+        free(condition_args[i]);
+    }
+    free(condition_args);
+
+    // Trouver les limites du bloc if
+    int if_block_end = find_matching_brace(args, cmd_block_start);
+    if (if_block_end == -1) {
         return 1;
     }
 
-    int else_command_start = if_command_end + 1;
-    int else_command_end = -1;
-    if (args[else_command_start] && strcmp(args[else_command_start], "else") == 0) {
-        else_command_start++;
-        while (args[else_command_start] && strcmp(args[else_command_start], "{") != 0) {
-            else_command_start++;
+    // Vérification de l'existence d'un bloc else
+    int else_block_start = -1; 
+    int else_block_end = -1;
+    if (args[if_block_end + 1] && strcmp(args[if_block_end + 1], "else") == 0) {
+        else_block_start = if_block_end + 2;
+        while (args[else_block_start] && strcmp(args[else_block_start], "{") != 0) {
+            else_block_start++;
         }
-        if (args[else_command_start] == NULL) {
-            const char *error_msg = "Syntax error: missing '{' after else\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
-        }
-
-        else_command_end = else_command_start + 1;
-        nesting_level = 1;
-        while (args[else_command_end]) {
-            if (strcmp(args[else_command_end], "{") == 0) {
-                nesting_level++;
-            } else if (strcmp(args[else_command_end], "}") == 0) {
-                nesting_level--;
-                if (nesting_level == 0) {
-                    break;
-                }
-            }
-            else_command_end++;
-        }
-        if (args[else_command_end] == NULL) {
-            const char *error_msg = "Syntax error: missing '}' for else block\n";
-            write(STDERR_FILENO, error_msg, strlen(error_msg));
-            return 1;
+        if (args[else_block_start]) {
+            else_block_end = find_matching_brace(args, else_block_start);
         }
     }
 
-    char condition[256] = {0};
-    for (int i = 2; i < condition_end; i++) {
-        strcat(condition, args[i]);
-        strcat(condition, " ");
-    }
-
-    char test_command[512] = "/usr/bin/test ";
-    strcat(test_command, condition);
-    int status = system(test_command);
-    if (WIFEXITED(status)) {
-        last_exit_status = WEXITSTATUS(status);
-    }
-
-    if (last_exit_status == 0) {
-        execute_command_block(args, if_command_start + 1, if_command_end);
-    } else if (else_command_end != -1) {
-        execute_command_block(args, else_command_start + 1, else_command_end);
+    // Exécuter le bloc de code approprié en fonction de l'état conditionnel.
+    if (condition_status == 0) {
+        return execute_command_block(args, cmd_block_start + 1, if_block_end);
+    } else if (else_block_start != -1 && else_block_end != -1) {
+        return execute_command_block(args, else_block_start + 1, else_block_end);
     }
 
     return 0;
 }
 
-
-void execute_command_block(char *args[], int start, int end) {
+int execute_command_block(char *args[], int start, int end) {
     size_t cmd_len = 0;
+    int final_status = 0;  // Enregistrement de l'état final de sortie
+
     for (int i = start; i < end; i++) {
         cmd_len += strlen(args[i]) + 1;
     }
@@ -699,21 +667,40 @@ void execute_command_block(char *args[], int start, int end) {
         }
     }
 
-    char **tokens = analyse_input(command_line);
-    if (tokens && tokens[0]) {
-        if (is_internal_command(tokens[0])) {
-            handle_internal_command(tokens[0], tokens);
-        } else {
-            command_t *cmd = parse_command(tokens);
-            if (cmd && cmd->args && cmd->args[0]) {
-                execute_command(cmd, &last_exit_status, &signal_interrupted);
+    char *saveptr;
+    char *cmd = strtok_r(command_line, ";", &saveptr);
+    while (cmd != NULL) {
+        while (isspace(*cmd)) cmd++;
+        char *end = cmd + strlen(cmd) - 1;
+        while (end > cmd && isspace(*end)) *end-- = '\0';
+
+        if (*cmd != '\0') {
+            char **tokens = analyse_input(cmd);
+            if (tokens && tokens[0]) {
+                if (is_internal_command(tokens[0])) {
+                    int cmd_status = handle_internal_command(tokens[0], tokens);
+                    if (cmd_status != -1) {
+                        final_status = cmd_status;
+                        last_exit_status = cmd_status;
+                    }
+                } else {
+                    command_t *cmd_struct = parse_command(tokens);
+                    if (cmd_struct && cmd_struct->args && cmd_struct->args[0]) {
+                        execute_command(cmd_struct, &final_status, &signal_interrupted);
+                        last_exit_status = final_status;
+                    }
+                    free_command(cmd_struct);
+                }
+                free(tokens);
             }
-            free_command(cmd);
         }
-        free(tokens);
+        cmd = strtok_r(NULL, ";", &saveptr);
     }
+
     free(command_line);
+    return final_status;  // Renvoie l'état de sortie de la dernière commande exécutée
 }
+
 
 int is_option(const char *arg) {
     return arg[0] == '-' && strlen(arg) > 1; 
@@ -730,17 +717,17 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
 
     struct dirent *entry;
     while ((entry = readdir(dir)) != NULL && *list_count < 100) {
-        // 跳过 . 和 ..
+        // Sauter . et .
         if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) {
             continue;
         }
         
-        // 处理隐藏文件
+        // Traitement des fichiers cachés
         if (!include_hidden && entry->d_name[0] == '.') {
             continue;
         }
 
-        // 构建完整路径
+        // Construire un parcours complet
         char full_path[PATH_MAX];
         snprintf(full_path, PATH_MAX, "%s/%s", path, entry->d_name);
 
@@ -749,25 +736,25 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
             continue;
         }
 
-        // 如果是目录，递归处理
+        // Si c est un répertoire, traitement récursif
         if (S_ISDIR(path_stat.st_mode)) {
             if (file_type == 'd' || !file_type) {
                 list_items[*list_count] = strdup(full_path);
                 (*list_count)++;
             }
             traverse_directory(full_path, file_type, include_hidden, ext, list_items, list_count);
-        } else if (file_type == '\0' || // 没有指定类型
+        } else if (file_type == '\0' ||
                   (file_type == 'f' && S_ISREG(path_stat.st_mode)) ||
                   (file_type == 'l' && S_ISLNK(path_stat.st_mode)) ||
                   (file_type == 'p' && S_ISFIFO(path_stat.st_mode))) {
             
-            // 检查扩展名
+            // Vérifier l'extension
             if (strlen(ext) > 0) {
                 char *dot = strrchr(entry->d_name, '.');
                 if (!dot || strcmp(dot + 1, ext) != 0) {
                     continue;
                 }
-                // 去掉扩展名
+                // Retirer l'extension
                 size_t name_len = dot - entry->d_name;
                 char *name_without_ext = malloc(strlen(path) + name_len + 2);
                 sprintf(name_without_ext, "%s/%.*s", path, (int)name_len, entry->d_name);
@@ -780,4 +767,25 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
     }
 
     closedir(dir);
+}
+
+int find_matching_brace(char *args[], int start_pos) {
+    int nesting_level = 1;  // En commençant par 1, puisque nous avons déjà rencontré la première accolade gauche
+    int current_pos = start_pos + 1;
+    
+    while (args[current_pos] != NULL) {
+        if (strcmp(args[current_pos], "{") == 0) {
+            nesting_level++;
+        } else if (strcmp(args[current_pos], "}") == 0) {
+            nesting_level--;
+            if (nesting_level == 0) {
+                // Trouver les parenthèses droites correspondantes
+                return current_pos;
+            }
+        }
+        current_pos++;
+    }
+    
+    // Si aucune parenthèse droite correspondante n'est trouvée, -1 est renvoyé en cas d'erreur
+    return -1;
 }

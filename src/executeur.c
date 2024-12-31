@@ -59,11 +59,17 @@ char *replace_variable(const char *command, const char *variable, const char *va
 }
 
 command_t *parse_command(char **tokens) {
+    /*
+    printf("DEBUG: Parsing command\n");
+    for (int i = 0; tokens[i]; i++) {
+        printf("DEBUG: Token[%d]: %s\n", i, tokens[i]);
+    }*/
     command_t *first_cmd = NULL;
     command_t *current_cmd = NULL;
     char **current_args = NULL;
     int arg_index = 0;
     int i;
+    int nesting_level = 0;
 
     first_cmd = calloc(1, sizeof(command_t));
     if (!first_cmd) {
@@ -81,10 +87,21 @@ command_t *parse_command(char **tokens) {
     current_cmd->args = current_args;
 
     for (int i = 0; tokens[i]; i++) {
+        
+        //printf("Processing token: %s\n", tokens[i]);
+
+        if (strcmp(tokens[i], "{") == 0) {
+            nesting_level++;
+        } else if (strcmp(tokens[i], "}") == 0) {
+            nesting_level--;
+        } else if (strcmp(tokens[i], ";") == 0 && nesting_level == 0) {
+            current_cmd->args[arg_index] = NULL;
+            return first_cmd;
+        }
         if (strcmp(tokens[i], "|") == 0) {
-            // 结束当前命令的参数列表
+            // Fin de la liste des paramètres de la commande en cours
             if (!first_cmd) {
-                // 如果这是第一个命令，创建它
+                // Si c est la première commande, créez-la
                 first_cmd = calloc(1, sizeof(command_t));
                 if (!first_cmd) {
                     perror("calloc failed");
@@ -93,10 +110,10 @@ command_t *parse_command(char **tokens) {
                 current_cmd = first_cmd;
                 current_cmd->args = current_args;
             } else {
-                // 当前命令的参数已经收集完毕
+                // Les paramètres de la commande en cours ont été collectés
                 current_args[arg_index] = NULL;
                 
-                // 创建新的命令结构
+                // Créer une nouvelle structure de commandement
                 current_cmd->pipe_to = calloc(1, sizeof(command_t));
                 if (!current_cmd->pipe_to) {
                     perror("calloc failed");
@@ -106,7 +123,7 @@ command_t *parse_command(char **tokens) {
                 current_cmd = current_cmd->pipe_to;
             }
             
-            // 为新命令准备参数数组
+            // Préparer le tableau de paramètres pour la nouvelle commande
             current_args = calloc(100, sizeof(char*));
             if (!current_args) {
                 perror("calloc failed");
@@ -118,7 +135,7 @@ command_t *parse_command(char **tokens) {
             continue;
         }
 
-        // 如果这是第一个参数，创建第一个命令
+        // Si cest la premier argument, la première commande est créée
         if (!first_cmd) {
             first_cmd = calloc(1, sizeof(command_t));
             if (!first_cmd) {
@@ -141,6 +158,7 @@ command_t *parse_command(char **tokens) {
                 const char *error_msg = "Syntax error: missing file after <\n";
                 write(STDERR_FILENO, error_msg, strlen(error_msg));
                 //free_command(cmd);
+                free_command(first_cmd);
                 return NULL;
             }
             if (!first_cmd) {
@@ -218,6 +236,7 @@ command_t *parse_command(char **tokens) {
 int setup_redirections(command_t *cmd) {
     int fd;
     if (cmd->infile) {
+        //printf("DEBUG: Attempting to open infile: %s\n", cmd->infile);
         fd = open(cmd->infile, O_RDONLY);
         if (fd < 0) {
             perror("open infile failed");
@@ -276,10 +295,14 @@ void free_command(command_t *cmd) {
                 free(cmd->args[i]);
             }
             free(cmd->args);
+            cmd->args = NULL;
         }
         free(cmd->infile);
+        cmd->infile = NULL;
         free(cmd->outfile);
+        cmd->outfile = NULL;
         free(cmd->errfile);
+        cmd->errfile = NULL;
         free(cmd);
         cmd = next;
     }
@@ -292,12 +315,12 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
     }
 
     if(cmd->pipe_to) {
-        // 创建所有需要的管道
-        int pipes[100][2]; // 支持最多100个管道
+        // Créer tous les pipelines nécessaires
+        int pipes[100][2]; // max 100 pipelines
         int pipe_count = 0;
         command_t *current = cmd;
         
-        // 计算需要多少个管道并创建它们
+        // Calculer le nombre pipeline nécessaires et les créer
         while (current->pipe_to) {
             if (pipe(pipes[pipe_count]) == -1) {
                 perror("pipe failed");
@@ -307,7 +330,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
             current = current->pipe_to;
         }
 
-        // 执行命令链
+        // Chaîne de commandement d'exécution
         current = cmd;
         int cmd_index = 0;
         pid_t last_pid = 0;
@@ -315,14 +338,14 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
         while (current) {
             pid_t pid = fork();
             if (pid == 0) {
-                // 子进程
+                // processus fils
                 
-                // 设置管道重定向
+                // Mise en place d'une redirection de pipeline
                 if (cmd_index > 0) {
-                    // 不是第一个命令，从上一个管道读取输入
+                    // Ce n'est pas la première commande, elle lit les données du pipeline précédent.
                     dup2(pipes[cmd_index-1][0], STDIN_FILENO);
                 } else if (current->infile) {
-                    // 第一个命令的输入重定向
+                    // Redirection des entrées pour la première commande
                     int fd = open(current->infile, O_RDONLY);
                     if (fd < 0) {
                         perror("open infile failed");
@@ -333,10 +356,10 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                 }
 
                 if (current->pipe_to) {
-                    // 不是最后一个命令，输出到管道
+                    // Pas la dernière commande, sortie vers le pipeline
                     dup2(pipes[cmd_index][1], STDOUT_FILENO);
                 } else if (current->outfile) {
-                    // 最后一个命令的输出重定向
+                    // Redirection de la sortie pour la dernière commande
                     int flags = O_WRONLY | O_CREAT;
                     if (current->out_mode == NO_TRUNC) 
                         flags |= O_EXCL;
@@ -354,7 +377,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                     close(fd);
                 }
 
-                // 错误输出重定向
+                // Redirection de la sortie d'erreur
                 if (current->errfile) {
                     int flags = O_WRONLY | O_CREAT;
                     if (current->err_mode == NO_TRUNC)
@@ -373,13 +396,13 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                     close(fd);
                 }
 
-                // 子进程中关闭所有管道
+                // Fermer tous les pipelines dans les sous-processus
                 for (int i = 0; i < pipe_count; i++) {
                     close(pipes[i][0]);
                     close(pipes[i][1]);
                 }
 
-                // 执行命令
+                // exécuter une commande
                 if (is_internal_command(current->args[0])) {
                     exit(handle_internal_command(current->args[0], current->args));
                 } else {
@@ -392,12 +415,12 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                 return 1;
             }
 
-            // 父进程中关闭不需要的管道端
+            // Fermer les extrémités de tuyaux inutiles dans le processus parent
             if (cmd_index > 0) {
-                close(pipes[cmd_index-1][0]);  // 关闭上一个管道的读端
+                close(pipes[cmd_index-1][0]);  // Fermer le côté lecture du pipeline précédent
             }
             if (current->pipe_to) {
-                close(pipes[cmd_index][1]);    // 关闭当前管道的写端
+                close(pipes[cmd_index][1]);    // Fermer la fin de l'écriture du pipeline en cours
             }
 
             last_pid = pid;
@@ -405,12 +428,13 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
             cmd_index++;
         }
 
-        // 等待最后一个命令完成并获取其退出状态
+        // Attendre la fin de la dernière commande et obtenir son état de sortie
         int status;
         waitpid(last_pid, &status, 0);
 
         if (WIFEXITED(status)) {
             *last_exit_status = WEXITSTATUS(status);
+            return 0;
         } else if (WIFSIGNALED(status)) {
             *signal_interrupted = 1;
             *last_exit_status = 255;
@@ -418,7 +442,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
             *last_exit_status = 1;
         }
 
-        // 等待其他子进程完成
+        // Attente de l'achèvement d'autres processus enfants
         while (wait(NULL) > 0);
 
         return *last_exit_status;
