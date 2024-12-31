@@ -59,6 +59,11 @@ char *replace_variable(const char *command, const char *variable, const char *va
 }
 
 command_t *parse_command(char **tokens) {
+    /*
+    printf("DEBUG: Parsing command\n");
+    for (int i = 0; tokens[i]; i++) {
+        printf("DEBUG: Token[%d]: %s\n", i, tokens[i]);
+    }*/
     command_t *first_cmd = NULL;
     command_t *current_cmd = NULL;
     char **current_args = NULL;
@@ -231,6 +236,7 @@ command_t *parse_command(char **tokens) {
 int setup_redirections(command_t *cmd) {
     int fd;
     if (cmd->infile) {
+        //printf("DEBUG: Attempting to open infile: %s\n", cmd->infile);
         fd = open(cmd->infile, O_RDONLY);
         if (fd < 0) {
             perror("open infile failed");

@@ -220,11 +220,11 @@ int handle_for_loop(char *args[]) {
     }
     int list_count = 0;
 
-    // Options potentiellement supportées : -A, -t, -e
     int include_hidden = 0; // -A
     char file_type = '\0';  // -t
     char ext[256] = "";     // -e EXT
     int recursive = 0;      // -r
+    int parallel_degree = 0;
 
     // 3) Parcours des args pour détecter les options éventuelles (-A, -t, -e) OU jusqu'à '{'
     for (int i = list_start; args[i] && strcmp(args[i], "{") != 0; i++) {
@@ -232,7 +232,21 @@ int handle_for_loop(char *args[]) {
             // Gérer les options
             if (strcmp(args[i], "-A") == 0) {
                 include_hidden = 1;
-            } else if (strcmp(args[i], "-r") == 0) {
+            } else if (strcmp(args[i], "-p") == 0) {
+                if (args[i + 1]) {
+                    parallel_degree = atoi(args[++i]);
+                    if (parallel_degree <= 0) {
+                        const char *error_msg = "Syntax error: invalid value for -p\n";
+                        write(STDERR_FILENO, error_msg, strlen(error_msg));
+                        return 1;
+                    }
+                } else {
+                    const char *error_msg = "Syntax error: -p requires a value\n";
+                    write(STDERR_FILENO, error_msg, strlen(error_msg));
+                    return 1;
+                }
+            }
+             else if (strcmp(args[i], "-r") == 0) {
                 recursive = 1;
             } else if (strcmp(args[i], "-t") == 0) {
                 if (args[i + 1] && strlen(args[i + 1]) == 1) {
