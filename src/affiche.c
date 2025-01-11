@@ -8,7 +8,7 @@
 #define PATH_MAX 4096
 #endif
 
-char *get_affiche(int last_exit_status) {
+char *get_affiche(int last_exit_status, int signal_interrupted) {
     char cwd[PATH_MAX]; // répertoire de travail actuel
     if (getcwd(cwd, sizeof(cwd)) == NULL) {
         perror("getcwd failed");
@@ -28,6 +28,17 @@ char *get_affiche(int last_exit_status) {
 
     // Ajuster dynamiquement la longueur des parties du chemin
     size_t available_length = max_display_length - 2 - status_length; // moins le statut de sortie et "[ ]"
+    if (signal_interrupted) {
+        // Pour [SIG], on a besoin de 5 caractères (3 pour SIG + 2 pour [])
+        available_length = max_display_length - 5;
+    } else {
+        // Pour [status], calculer la longueur du status
+        char status[16];
+        snprintf(status, sizeof(status), "%d", last_exit_status);
+        size_t status_length = strlen(status);
+        available_length = max_display_length - 2 - status_length;
+    }
+    
     if (cwd_len > available_length) {
         snprintf(display_path, sizeof(display_path), "...%s", cwd + cwd_len - available_length + 5);
     } else {
@@ -41,10 +52,18 @@ char *get_affiche(int last_exit_status) {
         exit(EXIT_FAILURE);
     }
 
-    snprintf(prompt, prompt_size,
-             "\001\033[%sm\002[%d]\001\033[34m\002%s\001\033[00m\002$ ",
-             last_exit_status == 0 ? "32" : "91",
-             last_exit_status, display_path);
+    if (signal_interrupted ) {
+        snprintf(prompt, prompt_size,
+                "\001\033[91m\002[SIG]\001\033[34m\002%s\001\033[00m\002$ ",
+                display_path);
+    } else {
+        snprintf(prompt, prompt_size,
+                "\001\033[%sm\002[%d]\001\033[34m\002%s\001\033[00m\002$ ",
+                last_exit_status == 0 ? "32" : "91",
+                last_exit_status,
+                display_path);
+    }
+
 
     return prompt;
 }

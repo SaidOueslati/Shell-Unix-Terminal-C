@@ -8,6 +8,7 @@
 #include "executeur.h"
 #include "command.h"
 #include <stdbool.h>
+#include <unistd.h>
 
 // Variable globale permettant d'enregistrer le dernier état de sortie et de signaler l'état d'interruption.
 int last_exit_status = 0;
@@ -15,12 +16,19 @@ int signal_interrupted = 0;
 
 void sigint_handler(int signo) {
     signal_interrupted = 1; 
+    //write(STDERR_FILENO, "\n[INFO] Interrupted by SIGINT\n", 29);
     // Ne met pas fin au programme immédiatement, mais se répercute après l'exécution de la commande en cours.
+}
+
+void sigterm_handler(int signo) { 
+    signal_interrupted = 1;
+    //write(STDERR_FILENO, "\n<SIGTERM>\n", 11);
 }
 
 int main() {
     signal(SIGINT, sigint_handler);
-    signal(SIGTERM, SIG_IGN); // ignore SIGTERM
+    signal(SIGTERM, sigterm_handler); // ignore SIGTERM
+    //signal(SIGTERM, sigterm_handler);
 
     while (1) {
         char *prompt = get_affiche(last_exit_status, signal_interrupted);
@@ -36,6 +44,7 @@ int main() {
         if (input[0] != '\0') {
             add_history(input);
         }
+        int was_interrupted = signal_interrupted;
 
         // 检查是否包含多个由 ';' 分隔的命令,并且这些 ';' 不在 'if' 或 'for' 语句的 '{}' 内部
         bool has_multiple_commands = false;
@@ -149,6 +158,10 @@ int main() {
                 }
                 free_command(cmd);
             }
+            
+        }
+        if (was_interrupted && !strcmp(input, "false")) {
+            signal_interrupted = 0;
         }
 
         free(input);

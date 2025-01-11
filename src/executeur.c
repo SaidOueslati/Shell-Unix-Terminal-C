@@ -437,7 +437,8 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
             return 0;
         } else if (WIFSIGNALED(status)) {
             *signal_interrupted = 1;
-            *last_exit_status = 255;
+            *last_exit_status = -1;
+            return -1;
         } else {
             *last_exit_status = 1;
         }
@@ -484,6 +485,7 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
             // commandes externes
             pid_t pid = fork();
             if (pid == 0) {
+                signal(SIGTERM, SIG_DFL);
                 // sous-processus
                 if (setup_redirections(cmd) < 0) {
                     exit(1);
@@ -500,8 +502,8 @@ int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupt
                 } else if (WIFSIGNALED(status)) {
                     // interrompu par un signal
                     *signal_interrupted = 1;
-                    *last_exit_status = 255;
-                    return 255;
+                    *last_exit_status = -1;
+                    return -1;
                 } else {
                     *last_exit_status = 1;
                     return 1;
