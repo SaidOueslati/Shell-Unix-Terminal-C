@@ -162,6 +162,7 @@ int main() {
         }
         if (was_interrupted && !strcmp(input, "false")) {
             signal_interrupted = 0;
+            current_signal = 0;
         }
 
         free(input);
