@@ -13,24 +13,27 @@
 // Variable globale permettant d'enregistrer le dernier état de sortie et de signaler l'état d'interruption.
 int last_exit_status = 0;
 int signal_interrupted = 0;
+int current_signal = 0;
 
+// Gestionnaire pour le signal SIGINT
 void sigint_handler(int signo) {
     signal_interrupted = 1; 
-    //write(STDERR_FILENO, "\n[INFO] Interrupted by SIGINT\n", 29);
-    // Ne met pas fin au programme immédiatement, mais se répercute après l'exécution de la commande en cours.
+    current_signal = SIGINT;
 }
 
+// Gestionnaire pour le signal SIGTERM
 void sigterm_handler(int signo) { 
     signal_interrupted = 1;
-    //write(STDERR_FILENO, "\n<SIGTERM>\n", 11);
+    current_signal = SIGTERM;
 }
 
 int main() {
+    // Définir les gestionnaires de signaux pour SIGINT et SIGTERM
     signal(SIGINT, sigint_handler);
     signal(SIGTERM, sigterm_handler); // ignore SIGTERM
-    //signal(SIGTERM, sigterm_handler);
 
     while (1) {
+        // Afficher l'invite personnalisée
         char *prompt = get_affiche(last_exit_status, signal_interrupted);
         rl_outstream = stderr;
         char *input = readline(prompt);
@@ -46,7 +49,7 @@ int main() {
         }
         int was_interrupted = signal_interrupted;
 
-        // 检查是否包含多个由 ';' 分隔的命令,并且这些 ';' 不在 'if' 或 'for' 语句的 '{}' 内部
+        // Vérifier la présence de plusieurs commandes séparées par des «  ; » qui ne se trouvent pas à l'intérieur de « {} » dans une instruction « if » ou « for ».
         bool has_multiple_commands = false;
         int nesting_level = 0;
         for (int i = 0; input[i] != '\0'; i++) {
@@ -63,34 +66,28 @@ int main() {
         if (has_multiple_commands) {
             int start = 0;
             int i = 0;
+            bool should_continue = true; 
             
             while (input[i] != '\0') {
-                // 寻找命令结束位置（分号）
                 while (input[i] != '\0' && input[i] != ';') {
                     i++;
                 }
-                
-                // 创建当前命令的副本
                 int cmd_len = i - start;
                 if (cmd_len > 0) {
-                    // 为命令分配空间并复制
                     char *cmd_str = malloc(cmd_len + 1);
                     strncpy(cmd_str, input + start, cmd_len);
                     cmd_str[cmd_len] = '\0';
                     
-                    // 手动分割参数
                     char **args = malloc(100 * sizeof(char *));
                     int arg_count = 0;
                     int cmd_idx = 0;
                     int arg_start = 0;
                     
-                    // 跳过前导空格
                     while (cmd_str[cmd_idx] == ' ') cmd_idx++;
                     arg_start = cmd_idx;
                     
                     while (cmd_str[cmd_idx] != '\0') {
                         if (cmd_str[cmd_idx] == ' ') {
-                            // 找到一个参数
                             if (cmd_idx > arg_start) {
                                 int arg_len = cmd_idx - arg_start;
                                 args[arg_count] = malloc(arg_len + 1);
@@ -98,7 +95,6 @@ int main() {
                                 args[arg_count][arg_len] = '\0';
                                 arg_count++;
                             }
-                            // 跳过空格
                             while (cmd_str[cmd_idx] == ' ') cmd_idx++;
                             arg_start = cmd_idx;
                         } else {
@@ -106,7 +102,6 @@ int main() {
                         }
                     }
                     
-                    // 处理最后一个参数
                     if (cmd_idx > arg_start) {
                         int arg_len = cmd_idx - arg_start;
                         args[arg_count] = malloc(arg_len + 1);
@@ -116,16 +111,21 @@ int main() {
                     }
                     args[arg_count] = NULL;
 
-                    // 使用分割好的参数创建命令
                     command_t *cmd = parse_command(args);
                     if (cmd) {
                         if (cmd->args && cmd->args[0]) {
+                            int prev_interrupted = signal_interrupted;
                             execute_command(cmd, &last_exit_status, &signal_interrupted);
+
+                            // Si cette exécution reçoit un SIGINT
+                            if (!prev_interrupted && signal_interrupted && 
+                                current_signal == SIGINT) {
+                                should_continue = false;  // Mise en place pour arrêter la boucle
+                            }
                         }
                         free_command(cmd);
                     }
 
-                    // 清理资源
                     for (int j = 0; j < arg_count; j++) {
                         free(args[j]);
                     }
@@ -134,12 +134,12 @@ int main() {
                 }
                 
                 if (input[i] == '\0') break;
-                i++; // 跳过分号
+                i++; // saut ;
                 start = i;
             }
         }
         else {
-            // 将整个输入作为一个命令来处理
+            // Traite l'ensemble de l'entrée en une seule commande
             char **tokens = analyse_input(input);
             command_t *cmd = parse_command(tokens);
 

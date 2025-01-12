@@ -7,7 +7,7 @@ LDFLAGS = -lreadline
 SRCDIR = src
 OBJDIR = obj
 
-SRCS = main.c analyse.c executeur.c affiche.c externes.c internes.c
+SRCS = main.c analyse.c executeur.c affiche.c internes.c
 SRCS := $(addprefix $(SRCDIR)/, $(SRCS))
 OBJS = $(patsubst $(SRCDIR)/%.c, $(OBJDIR)/%.o, $(SRCS))
 

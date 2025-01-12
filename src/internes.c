@@ -29,14 +29,22 @@ int is_internal_command(char *command) {
            strcmp(command, "ftype") == 0 ||
            strcmp(command, "for") == 0 ||
            strcmp(command, "if") == 0;
-           strcmp(command, "for") == 0 ||
-           strcmp(command, "if") == 0;
 }
 
-
+/*
+ * Gère l'exécution des commandes internes du shell
+ * Logique:
+ * - Vérifie quelle commande interne est demandée
+ * - Exécute la logique spécifique pour chaque commande:
+ *   - pwd: Affiche le répertoire courant
+ *   - cd: Change le répertoire de travail
+ *   - exit: Termine le shell avec le code de sortie spécifié
+ *   - ftype: Affiche le type d'un fichier
+ *   - for: Exécute une boucle sur des fichiers/répertoires
+ *   - if: Exécute des commandes conditionnellement
+ * Retourne: Code de sortie de la commande exécutée
+ */
 int handle_internal_command(char *command, char *args[]) {
-    //char buffer[256];
-
     // pwd
     if (strcmp(command, "pwd") == 0) {
         if (args[1] != NULL) { // Vérifiez s'il y a des paramètres supplémentaires
@@ -82,7 +90,7 @@ int handle_internal_command(char *command, char *args[]) {
             }
             path = prev_dir;
         }
-        if (chdir(path) == 0) {               // mettre à jour prev_dir
+        if (chdir(path) == 0) {             // mettre à jour prev_dir
             strcpy(prev_dir, cwd);
             last_exit_status = 0;
             return 0;
@@ -102,7 +110,7 @@ int handle_internal_command(char *command, char *args[]) {
             last_exit_status = 1;
             return 1;
         }
-        int exit_code = args[1] ? atoi(args[1]) : last_exit_status;     // Utiliser la variable globale last_exit_status
+        int exit_code = args[1] ? atoi(args[1]) : last_exit_status;    // Utiliser la variable globale last_exit_status
         exit(exit_code);
     }
 
@@ -150,8 +158,15 @@ int handle_internal_command(char *command, char *args[]) {
     return -1;
 }
 
+/*
+ * Remplace les variables d'environnement ($VAR) par leurs valeurs
+ * Logique:
+ * - Parcourt la chaîne d'entrée à la recherche de $
+ * - Pour chaque $VAR trouvé, récupère la valeur depuis l'environnement
+ * - Remplace la variable par sa valeur
+ * Retourne: Nouvelle chaîne avec les variables remplacées
+ */
 char *expand_variables(const char *input) {
-    //printf("DEBUG: Expanding variables in: \"%s\"\n", input);
     char *result = strdup(input);
     if (!result) {
         perror("strdup failed");
@@ -186,16 +201,21 @@ char *expand_variables(const char *input) {
         free(result);
         result = new_result;
         pos = result + offset + strlen(env_value);
-
-        //printf("DEBUG: Replaced variable \"$%s\" with \"%s\", result: \"%s\"\n", varname, env_value, result);
     }
 
-    //printf("DEBUG: Final expanded result: \"%s\"\n", result);
     return result;
 }
 
 
-
+/*
+ * Gère la commande 'for' qui permet d'itérer sur des fichiers/répertoires
+ * Logique:
+ * - Parse la syntaxe: for VAR in LIST { COMMANDS }
+ * - Gère les options (-A, -t, -e, -r, -p)
+ * - Collecte les fichiers/répertoires selon les critères
+ * - Exécute les commandes pour chaque élément
+ * Retourne: Code de sortie maximal des commandes exécutées
+ */
 int handle_for_loop(char *args[]) {
     // 1) Vérification des arguments de base: "for <var> in <liste> { ... }"
     if (!args[1] || strcmp(args[2], "in") != 0) {
@@ -276,8 +296,6 @@ int handle_for_loop(char *args[]) {
                 return 1;
             }
         } 
-        // Sinon, c'est potentiellement un élément de liste (mais dans ton script, tu sembles
-        // souvent mettre directement "for VAR in dir-1 { ... }", donc on gère après)
     }
 
     // 4) Trouver la position de '{' => début du bloc de commandes
@@ -575,6 +593,14 @@ int handle_for_loop(char *args[]) {
     return max_status;
 }
 
+/*
+ * Gère la commande conditionnelle 'if'
+ * Logique:
+ * - Parse la syntaxe: if CONDITION { COMMANDS } else { COMMANDS }
+ * - Exécute la condition
+ * - Selon le résultat, exécute le bloc 'if' ou 'else'
+ * Retourne: Code de sortie du bloc exécuté
+ */
 int handle_if_command(char *args[]) {
     // Supprimer la vérification restrictive des tests/[
     if (args[1] == NULL) {
@@ -645,6 +671,14 @@ int handle_if_command(char *args[]) {
     return 0;
 }
 
+/*
+ * Exécute un bloc de commandes entre accolades
+ * Logique:
+ * - Concatène les commandes en une seule chaîne
+ * - Sépare les commandes par ;
+ * - Exécute chaque commande séquentiellement
+ * Retourne: Code de sortie de la dernière commande
+ */
 int execute_command_block(char *args[], int start, int end) {
     size_t cmd_len = 0;
     int final_status = 0;  // Enregistrement de l'état final de sortie
@@ -706,7 +740,13 @@ int is_option(const char *arg) {
     return arg[0] == '-' && strlen(arg) > 1; 
 }
 
-
+/*
+ * Parcourt récursivement un répertoire
+ * Logique:
+ * - Explore le répertoire et ses sous-répertoires
+ * - Applique les filtres (type, extension, fichiers cachés)
+ * - Collecte les chemins des fichiers/répertoires correspondants
+ */
 void traverse_directory(const char *path, const char file_type, int include_hidden, 
                        const char *ext, char **list_items, int *list_count) {
     DIR *dir = opendir(path);
@@ -769,6 +809,13 @@ void traverse_directory(const char *path, const char file_type, int include_hidd
     closedir(dir);
 }
 
+/*
+ * Trouve l'accolade fermante correspondante
+ * Logique:
+ * - Compte les niveaux d'imbrication des accolades
+ * - Trouve l'accolade fermante du même niveau
+ * Retourne: Position de l'accolade fermante ou -1 si non trouvée
+ */
 int find_matching_brace(char *args[], int start_pos) {
     int nesting_level = 1;  // En commençant par 1, puisque nous avons déjà rencontré la première accolade gauche
     int current_pos = start_pos + 1;

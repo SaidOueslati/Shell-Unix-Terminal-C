@@ -7,15 +7,22 @@
 #include <sys/wait.h>
 #include "executeur.h"
 #include "internes.h"
-#include "externes.h"
 #include "command.h"
 #include <ctype.h>
 
 extern int last_exit_status;
 extern int signal_interrupted;
 
+/*
+ * Remplace les occurrences d'une variable par sa valeur dans une chaîne
+ * Logique:
+ * - Parcourt la chaîne caractère par caractère
+ * - Quand '$' est trouvé, vérifie si la variable qui suit correspond
+ * - Si oui, remplace la variable par sa valeur
+ * - Gère les différents délimiteurs possibles (espace, /, ;, }, ., =)
+ * Retourne: Nouvelle chaîne avec les variables remplacées
+ */
 char *replace_variable(const char *command, const char *variable, const char *value) {
-    //printf("DEBUG: Replacing variable \"%s\" in command \"%s\" with \"%s\"\n", variable, command, value);
     if (!command || !variable || !value) {
         return strdup(command ? command : "");
     }
@@ -54,21 +61,23 @@ char *replace_variable(const char *command, const char *variable, const char *va
         }
     }
     result[res_idx] = '\0';
-    //printf("DEBUG: Result after replacement: \"%s\"\n", result);
     return result;
 }
 
+/*
+ * Analyse une ligne de commande et crée une structure de commande
+ * Logique:
+ * - Gère les pipelines (|)
+ * - Gère les redirections (<, >, >>, 2>, 2>>)
+ * - Gère les accolades pour les blocs de commandes
+ * - Crée une chaîne de structures command_t pour les pipelines
+ * Retourne: Pointeur vers la première commande de la chaîne
+ */
 command_t *parse_command(char **tokens) {
-    /*
-    printf("DEBUG: Parsing command\n");
-    for (int i = 0; tokens[i]; i++) {
-        printf("DEBUG: Token[%d]: %s\n", i, tokens[i]);
-    }*/
     command_t *first_cmd = NULL;
     command_t *current_cmd = NULL;
     char **current_args = NULL;
     int arg_index = 0;
-    int i;
     int nesting_level = 0;
 
     first_cmd = calloc(1, sizeof(command_t));
@@ -87,9 +96,6 @@ command_t *parse_command(char **tokens) {
     current_cmd->args = current_args;
 
     for (int i = 0; tokens[i]; i++) {
-        
-        //printf("Processing token: %s\n", tokens[i]);
-
         if (strcmp(tokens[i], "{") == 0) {
             nesting_level++;
         } else if (strcmp(tokens[i], "}") == 0) {
@@ -232,7 +238,15 @@ command_t *parse_command(char **tokens) {
     return first_cmd;
 }
 
-
+/*
+ * Configure les redirections d'entrée/sortie pour une commande
+ * Logique:
+ * - Gère la redirection d'entrée (<)
+ * - Gère la redirection de sortie (>, >|, >>)
+ * - Gère la redirection d'erreur (2>, 2>|, 2>>)
+ * - Utilise dup2 pour rediriger les descripteurs de fichiers
+ * Retourne: 0 en cas de succès, -1 en cas d'erreur
+ */
 int setup_redirections(command_t *cmd) {
     int fd;
     if (cmd->infile) {
@@ -287,6 +301,12 @@ int setup_redirections(command_t *cmd) {
     return 0;
 }
 
+/*
+ * Libère la mémoire allouée pour une structure de commande
+ * Logique:
+ * - Libère récursivement toute la chaîne de commandes (pour les pipelines)
+ * - Libère les arguments, les noms de fichiers et la structure elle-même
+ */
 void free_command(command_t *cmd) {
     while (cmd) {
         command_t *next = cmd->pipe_to;
@@ -308,7 +328,21 @@ void free_command(command_t *cmd) {
     }
 }
 
-
+/*
+ * Exécute une commande ou une chaîne de commandes
+ * Logique:
+ * - Gère l'exécution des commandes simples et des pipelines
+ * - Pour les pipelines:
+ *   - Crée les tubes nécessaires
+ *   - Fork pour chaque commande
+ *   - Configure les redirections entre les commandes
+ * - Pour les commandes simples:
+ *   - Distingue commandes internes et externes
+ *   - Gère les redirections
+ *   - Fork pour les commandes externes
+ * - Gère les signaux et les codes de retour
+ * Retourne: Code de retour de la commande
+ */
 int execute_command(command_t *cmd, int *last_exit_status, int *signal_interrupted) {
     if (!cmd || !cmd->args || !cmd->args[0]) {
         return 0;

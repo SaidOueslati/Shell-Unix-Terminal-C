@@ -8,6 +8,32 @@
 #define PATH_MAX 4096
 #endif
 
+/*
+* Génère le prompt du shell avec le statut et le chemin courant
+* 
+* Logique:
+* - Récupère le répertoire courant avec getcwd()
+* - Gère deux formats de prompt:
+*   1. Normal: [code_retour]...chemin$
+*   2. Signal: [SIG]...chemin$ 
+* - Tronque le chemin si nécessaire pour respecter la longueur maximale
+* - Ajoute des couleurs:
+*   - Vert: pour statut 0 (succès)
+*   - Rouge: pour statut non-0 (échec) ou [SIG]
+*   - Bleu: pour le chemin
+* 
+* Paramètres:
+* - last_exit_status: code de retour de la dernière commande
+* - signal_interrupted: indique si la commande a été interrompue par un signal
+* 
+* Retourne:
+* - Une chaîne malloc() contenant le prompt formaté
+* 
+* Format du prompt:
+* - Longueur max totale: 30 caractères
+* - Structure: [status]...chemin$ ou [SIG]...chemin$
+* - Le chemin est tronqué si nécessaire, en gardant la fin
+*/
 char *get_affiche(int last_exit_status, int signal_interrupted) {
     char cwd[PATH_MAX]; // répertoire de travail actuel
     if (getcwd(cwd, sizeof(cwd)) == NULL) {
