@@ -2,3 +2,4 @@
 
 compile: make clean && make<br/>
 execute: ./fsh
+test : ./test.sh
